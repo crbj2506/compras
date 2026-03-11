@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Fluxo de Compras">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#155e75"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="url(#g)"/>
+  <path d="M128 150h256l-28 186a26 26 0 0 1-26 22H182a26 26 0 0 1-26-22L128 150z" fill="#ffffff" opacity="0.95"/>
+  <circle cx="205" cy="396" r="28" fill="#ffffff"/>
+  <circle cx="309" cy="396" r="28" fill="#ffffff"/>
+  <path d="M180 198h152M172 242h168M164 286h184" stroke="#0369a1" stroke-width="18" stroke-linecap="round"/>
+</svg>
