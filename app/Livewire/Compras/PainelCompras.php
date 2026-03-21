@@ -83,6 +83,10 @@ class PainelCompras extends Component
 
         match ($acao) {
             'confirmar_entrega' => $this->confirmarEntrega($requisicaoId),
+            'confirmar_recebimento' => $this->confirmarRecebimento($requisicaoId),
+            'confirmar_retirada' => $this->confirmarRetirada($requisicaoId),
+            'aprovar_ssa' => $this->aprovarSsa($requisicaoId),
+            'desfazer_retirada' => $this->executarDesfazerRetiradaPorModal($requisicaoId, $motivoTratado),
             'recebimento' => $this->executarDesfazerRecebimentoPorModal($requisicaoId, $motivoTratado),
             'entrega' => $this->executarDesfazerEntregaPorModal($requisicaoId, $motivoTratado),
             'devolver_assist' => $this->executarDevolverAssistentePorModal($requisicaoId, $motivoTratado),
@@ -106,6 +110,12 @@ class PainelCompras extends Component
     {
         $this->desfazimentos[$requisicaoId]['almoxarifado_entrega'] = $motivo;
         $this->desfazerEntrega($requisicaoId);
+    }
+
+    private function executarDesfazerRetiradaPorModal(int $requisicaoId, string $motivo): void
+    {
+        $this->desfazimentos[$requisicaoId]['solicitante'] = $motivo;
+        $this->desfazerRetirada($requisicaoId);
     }
 
     private function executarDevolverAssistentePorModal(int $requisicaoId, string $motivo): void
@@ -434,8 +444,7 @@ class PainelCompras extends Component
             ]);
         }
 
-        // Ao devolver para ajuste, elimina cotacoes antigas para exigir nova analise.
-        $requisicao->cotacoes()->delete();
+        // Mantem as cotacoes existentes para reaproveitar os dados no retorno ao orcamentista.
 
         $requisicao->update([
             'status' => RequisicaoStatus::DevolvidaAjuste,
@@ -825,8 +834,10 @@ class PainelCompras extends Component
     private function atualizarStatusAposValidacaoOuCotacao(Requisicao $requisicao): void
     {
         $temCotacao = $requisicao->cotacoes()->exists();
+        $dispensaReaprovacaoAssistente = $requisicao->status === RequisicaoStatus::DevolvidaAjuste
+            && $requisicao->devolvido_por_role === RoleName::SSA->value;
 
-        if ($requisicao->assistente_de_acordo && $temCotacao) {
+        if (($requisicao->assistente_de_acordo || $dispensaReaprovacaoAssistente) && $temCotacao) {
             $requisicao->update(['status' => RequisicaoStatus::ValidadoCotado]);
 
             $ssaUsers = User::query()->role(RoleName::SSA->value)->get();
@@ -1195,6 +1206,11 @@ class PainelCompras extends Component
             return;
         }
 
+        if (! $requisicao->retirado_at || $requisicao->retirado_at->lt(now()->subDay())) {
+            session()->flash('status', 'O prazo de 24h para desfazer a retirada já expirou.');
+            return;
+        }
+
         $motivo = $this->validarMotivoDesfazimento($requisicaoId, 'solicitante');
 
         $requisicao->update([
@@ -1376,6 +1392,7 @@ class PainelCompras extends Component
     {
         $roleAtual = $this->roleAtual();
         $limiteRevisaoSsa = now()->subDay();
+        $limiteDesfazerRetirada = now()->subDay();
 
         $user = Auth::user();
         $ehAdmin = $user instanceof User && $this->isAdmin($user);
@@ -1441,11 +1458,23 @@ class PainelCompras extends Component
             match ($roleAtual) {
                 RoleName::Solicitante => $revisaoQuery
                     ->where('user_id', Auth::id())
-                    ->whereIn('status', [
-                        RequisicaoStatus::NovaSolicitacao,
-                        RequisicaoStatus::EmProcessamento,
-                    ])
-                    ->where('assistente_de_acordo', false),
+                    ->where(function ($query) use ($limiteDesfazerRetirada): void {
+                        $query
+                            ->where(function ($sub): void {
+                                $sub
+                                    ->whereIn('status', [
+                                        RequisicaoStatus::NovaSolicitacao,
+                                        RequisicaoStatus::EmProcessamento,
+                                    ])
+                                    ->where('assistente_de_acordo', false);
+                            })
+                            ->orWhere(function ($sub) use ($limiteDesfazerRetirada): void {
+                                $sub
+                                    ->where('status', RequisicaoStatus::Concluido)
+                                    ->whereNotNull('retirado_at')
+                                    ->where('retirado_at', '>=', $limiteDesfazerRetirada);
+                            });
+                    }),
                 RoleName::Assistente => $revisaoQuery
                     ->where(function ($query): void {
                         $query

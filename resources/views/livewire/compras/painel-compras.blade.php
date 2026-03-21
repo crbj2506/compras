@@ -16,7 +16,7 @@
             });
         },
         confirmarModal() {
-            const acoesComMotivo = ['devolver_assist', 'reprovar_assist', 'devolver_ssa', 'reprovar_ssa', 'recebimento', 'entrega'];
+            const acoesComMotivo = ['devolver_assist', 'reprovar_assist', 'devolver_ssa', 'reprovar_ssa', 'recebimento', 'entrega', 'desfazer_retirada'];
             if (acoesComMotivo.includes(this.modalTipo) && !this.modalMotivo.trim()) {
                 return;
             }
@@ -35,8 +35,20 @@
                 return '!border-emerald-500 !bg-emerald-300 !text-emerald-950 hover:!bg-emerald-400 focus:ring-emerald-700';
             }
 
+            if (this.modalTipo === 'aprovar_ssa') {
+                return 'border border-violet-500 bg-violet-100 text-violet-950 hover:bg-violet-600 hover:text-white focus:ring-violet-700';
+            }
+
             if (this.modalTipo === 'confirmar_entrega') {
                 return 'border border-cyan-500 bg-cyan-100 text-cyan-950 hover:bg-cyan-600 hover:text-white focus:ring-cyan-700';
+            }
+
+            if (this.modalTipo === 'confirmar_recebimento') {
+                return 'border border-cyan-500 bg-cyan-100 text-cyan-950 hover:bg-cyan-600 hover:text-white focus:ring-cyan-700';
+            }
+
+            if (this.modalTipo === 'confirmar_retirada') {
+                return 'border border-emerald-500 bg-emerald-100 text-emerald-950 hover:bg-emerald-600 hover:text-white focus:ring-emerald-700';
             }
 
             if (this.modalTipo === 'reprovar_assist' || this.modalTipo === 'reprovar_ssa' || this.modalTipo === 'entrega') {
@@ -227,7 +239,17 @@
                     </div>
                 @endif
 
-                {{-- Bloco removido: ações do assistente agora só via modal customizado --}}
+                @if (
+                    $roleAtual->value === 'assistente'
+                    && in_array($requisicao->status->value, ['nova_solicitacao', 'em_processamento'], true)
+                    && ! $requisicao->assistente_de_acordo
+                )
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <button @click="abrirModal('de_acordo_assist', {{ $requisicao->id }})" class="w-full rounded-xl border !border-emerald-500 !bg-emerald-300 py-2 text-sm font-semibold !text-emerald-950 shadow-sm transition hover:!bg-emerald-400">Dar De Acordo</button>
+                        <button @click="abrirModal('devolver_assist', {{ $requisicao->id }})" class="w-full rounded-xl border border-orange-400 bg-orange-100 py-2 text-sm font-semibold text-orange-950 shadow-sm transition hover:bg-orange-200">Devolver para Ajustes</button>
+                        <button @click="abrirModal('reprovar_assist', {{ $requisicao->id }})" class="w-full rounded-xl border !border-red-500 !bg-red-300 py-2 text-sm font-semibold !text-red-950 shadow-sm transition hover:!bg-red-400">Reprovar Definitivamente</button>
+                    </div>
+                @endif
 
                 @if ($roleAtual->value === 'orcamentista')
                     {{-- Cotações já registradas com opção de editar/remover --}}
@@ -335,7 +357,7 @@
 
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         @if ($requisicao->status->value !== 'aprovado_ssa')
-                            <button wire:click="aprovarSsa({{ $requisicao->id }})" wire:confirm="Confirmar aprovação financeira desta requisição?" class="w-full rounded-xl border border-violet-500 bg-violet-100 py-2 text-sm font-semibold text-violet-950 shadow-sm transition hover:bg-violet-600 hover:text-white">Aprovar Financeiro</button>
+                            <button @click="abrirModal('aprovar_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-violet-500 bg-violet-100 py-2 text-sm font-semibold text-violet-950 shadow-sm transition hover:bg-violet-600 hover:text-white">Aprovar Financeiro</button>
                         @endif
                         <button @click="abrirModal('devolver_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-500 hover:text-white">Devolver para Ajuste</button>
                         <button @click="abrirModal('reprovar_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-600 hover:text-white">Reprovar Definitivamente</button>
@@ -457,7 +479,7 @@
                         @endif
                     </div>
                     @if ($requisicao->status->value === 'compra_realizada')
-                        <button wire:click="confirmarRecebimento({{ $requisicao->id }})" wire:confirm="Confirmar recebimento desta requisição no almoxarifado?" class="w-full rounded-xl border border-cyan-500 bg-cyan-100 py-2 text-sm font-semibold text-cyan-950 shadow-sm transition hover:bg-cyan-600 hover:text-white">Confirmar Recebimento</button>
+                        <button @click="abrirModal('confirmar_recebimento', {{ $requisicao->id }})" class="w-full rounded-xl border border-cyan-500 bg-cyan-100 py-2 text-sm font-semibold text-cyan-950 shadow-sm transition hover:bg-cyan-600 hover:text-white">Confirmar Recebimento</button>
                     @elseif ($requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at && $roleAtual->value === 'almoxarifado')
                         <div class="rounded-xl border border-cyan-300 bg-cyan-100 p-3 text-xs text-cyan-900">
                             <p class="font-semibold">Recebido em {{ $requisicao->recebido_at?->format('d/m/Y H:i') }}</p>
@@ -480,7 +502,7 @@
                         <p class="font-semibold">Material entregue pelo almoxarifado em {{ $requisicao->entregue_at->format('d/m/Y H:i') }}</p>
                         <p class="mt-1">Confirme a retirada quando receber o material.</p>
                     </div>
-                    <button wire:click="confirmarRetirada({{ $requisicao->id }})" wire:confirm="Confirmar que você retirou o material desta requisição?" class="w-full rounded-xl border border-emerald-700 bg-emerald-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800">Confirmar Retirada</button>
+                    <button @click="abrirModal('confirmar_retirada', {{ $requisicao->id }})" class="w-full rounded-xl border border-emerald-700 bg-emerald-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800">Confirmar Retirada</button>
                 @endif
 
                 @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at)
@@ -488,7 +510,7 @@
                         <p class="font-semibold">Confirmação de retirada pendente</p>
                         <p class="mt-1">O almoxarifado informou a entrega do material. Confirme a retirada para concluir a requisição.</p>
                     </div>
-                    <button wire:click="confirmarRetirada({{ $requisicao->id }})" wire:confirm="Confirmar que você já retirou o material desta requisição?" class="w-full rounded-xl border border-emerald-500 bg-emerald-100 py-2 text-sm font-semibold text-emerald-950 shadow-sm transition hover:bg-emerald-600 hover:text-white">Confirmar que Retirei</button>
+                    <button @click="abrirModal('confirmar_retirada', {{ $requisicao->id }})" class="w-full rounded-xl border border-emerald-500 bg-emerald-100 py-2 text-sm font-semibold text-emerald-950 shadow-sm transition hover:bg-emerald-600 hover:text-white">Confirmar que Retirei</button>
                 @endif
                 @if (
                     in_array($requisicao->status->value, ['nova_solicitacao', 'em_processamento', 'devolvida_ajuste'], true) &&
@@ -865,6 +887,13 @@
                                     <button wire:click="iniciarEdicao({{ $requisicao->id }})" class="w-full rounded-xl border border-blue-600 bg-blue-100 py-2 text-sm font-semibold text-blue-950 shadow-sm transition hover:bg-blue-200">Editar requisição</button>
                                 @endif
                             @endif
+                            @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'concluido' && $requisicao->retirado_at && $requisicao->retirado_at->gte(now()->subDay()))
+                                <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                                    <p class="font-semibold">Retirada confirmada em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
+                                    <p class="mt-1">Você pode desfazer a confirmação de retirada em até 24h.</p>
+                                </div>
+                                <button @click="abrirModal('desfazer_retirada', {{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-500 hover:text-white">Desfazer confirmação de retirada</button>
+                            @endif
                             @if ($roleAtual->value === 'assistente' && (
                                 ($requisicao->assistente_de_acordo && in_array($requisicao->status->value, ['em_processamento', 'validado_cotado'], true))
                                 || ($requisicao->status->value === 'devolvida_ajuste' && in_array($requisicao->devolvido_por_role, ['assistente', 'ssa'], true))
@@ -897,7 +926,7 @@
 
                                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                                     @if ($requisicao->status->value !== 'aprovado_ssa')
-                                        <button wire:click="aprovarSsa({{ $requisicao->id }})" wire:confirm="Confirmar mudança para Aprovada pelo SSA?" class="w-full rounded-xl border border-violet-500 bg-violet-100 py-2 text-sm font-semibold text-violet-950 shadow-sm transition hover:bg-violet-600 hover:text-white">Aprovar Financeiro</button>
+                                        <button @click="abrirModal('aprovar_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-violet-500 bg-violet-100 py-2 text-sm font-semibold text-violet-950 shadow-sm transition hover:bg-violet-600 hover:text-white">Aprovar Financeiro</button>
                                     @endif
                                     @if (! ($requisicao->status->value === 'devolvida_ajuste' && $requisicao->devolvido_por_role === 'ssa'))
                                         <button @click="abrirModal('devolver_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-500 hover:text-white">Devolver para Ajuste</button>
@@ -999,17 +1028,20 @@
             @keydown.escape.window="cancelarModal"
         >
             <div class="w-full max-w-md rounded-xl border-2 border-orange-400 bg-white p-6 shadow-2xl">
-                <h2 class="mb-2 text-lg font-bold text-orange-900" x-text="['de_acordo_assist', 'confirmar_entrega'].includes(modalTipo) ? 'Confirmação' : 'Informe o motivo'"></h2>
+                <h2 class="mb-2 text-lg font-bold text-orange-900" x-text="['de_acordo_assist', 'confirmar_entrega', 'confirmar_recebimento', 'confirmar_retirada', 'aprovar_ssa'].includes(modalTipo) ? 'Confirmação' : 'Informe o motivo'"></h2>
                 <p x-show="modalTipo === 'de_acordo_assist'" class="text-sm text-slate-600">Confirme que deseja registrar De Acordo para esta requisição.</p>
                 <p x-show="modalTipo === 'confirmar_entrega'" class="text-sm text-slate-600">Confirme que o material foi entregue ao solicitante.</p>
-                <div x-show="!['de_acordo_assist', 'confirmar_entrega'].includes(modalTipo)" class="space-y-2">
+                <p x-show="modalTipo === 'confirmar_recebimento'" class="text-sm text-slate-600">Confirme que o material foi recebido pelo almoxarifado.</p>
+                <p x-show="modalTipo === 'confirmar_retirada'" class="text-sm text-slate-600">Confirme que você retirou o material desta requisição.</p>
+                <p x-show="modalTipo === 'aprovar_ssa'" class="text-sm text-slate-600">Confirme que deseja aprovar financeiramente esta requisição.</p>
+                <div x-show="!['de_acordo_assist', 'confirmar_entrega', 'confirmar_recebimento', 'confirmar_retirada', 'aprovar_ssa'].includes(modalTipo)" class="space-y-2">
                     <label for="modal_motivo" class="block text-xs font-medium text-slate-700">Motivo</label>
                     <textarea id="modal_motivo" name="modal_motivo" x-ref="motivoInput" x-model="modalMotivo" rows="3" class="w-full rounded-xl border-orange-300 text-sm" placeholder="Explique o motivo..."></textarea>
                     <p x-show="!modalMotivo.trim()" class="text-xs text-red-600">O motivo é obrigatório.</p>
                 </div>
                 <div class="mt-4 flex justify-end gap-2">
                     <button @click="cancelarModal" type="button" class="rounded-lg border border-gray-400 bg-gray-100 px-4 py-1.5 text-sm font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
-                    <button @click="confirmarModal" :disabled="!['de_acordo_assist', 'confirmar_entrega'].includes(modalTipo) && !modalMotivo.trim()" type="button" :class="classesBotaoConfirmar()" class="rounded-lg px-4 py-2 text-sm font-extrabold tracking-wide shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Confirmar</button>
+                    <button @click="confirmarModal" :disabled="!['de_acordo_assist', 'confirmar_entrega', 'confirmar_recebimento', 'confirmar_retirada', 'aprovar_ssa'].includes(modalTipo) && !modalMotivo.trim()" type="button" :class="classesBotaoConfirmar()" class="rounded-lg px-4 py-2 text-sm font-extrabold tracking-wide shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Confirmar</button>
                 </div>
             </div>
         </div>
