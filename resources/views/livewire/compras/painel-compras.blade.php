@@ -1,4 +1,64 @@
-<div class="space-y-4 px-4 py-6" @if ($roleAtual->value !== 'solicitante') wire:poll.12s @endif>
+<div
+    class="space-y-4 px-4 py-6"
+    x-data="{
+        revisaoAberta: false,
+        modalDesfazer: false,
+        modalTipo: '',
+        modalReqId: null,
+        modalMotivo: '',
+        abrirModal(tipo, reqId) {
+            this.modalTipo = tipo;
+            this.modalReqId = reqId;
+            this.modalMotivo = '';
+            this.modalDesfazer = true;
+            this.$nextTick(() => {
+                this.$refs.motivoInput?.focus();
+            });
+        },
+        confirmarModal() {
+            const acoesComMotivo = ['devolver_assist', 'reprovar_assist', 'devolver_ssa', 'reprovar_ssa', 'recebimento', 'entrega'];
+            if (acoesComMotivo.includes(this.modalTipo) && !this.modalMotivo.trim()) {
+                return;
+            }
+
+            $wire.call('executarAcaoModal', this.modalTipo, this.modalReqId, this.modalMotivo)
+                .then(() => {
+                    this.modalDesfazer = false;
+                    this.modalMotivo = '';
+                });
+        },
+        cancelarModal() {
+            this.modalDesfazer = false;
+        },
+        classesBotaoConfirmar() {
+            if (this.modalTipo === 'de_acordo_assist') {
+                return '!border-emerald-500 !bg-emerald-300 !text-emerald-950 hover:!bg-emerald-400 focus:ring-emerald-700';
+            }
+
+            if (this.modalTipo === 'confirmar_entrega') {
+                return 'border border-cyan-500 bg-cyan-100 text-cyan-950 hover:bg-cyan-600 hover:text-white focus:ring-cyan-700';
+            }
+
+            if (this.modalTipo === 'reprovar_assist' || this.modalTipo === 'reprovar_ssa' || this.modalTipo === 'entrega') {
+                return '!border-red-500 !bg-red-300 !text-red-950 hover:!bg-red-400 focus:ring-red-700';
+            }
+
+            if (this.modalTipo === 'devolver_assist' || this.modalTipo === 'devolver_ssa') {
+                return 'border border-orange-400 bg-orange-100 text-orange-950 hover:bg-orange-200 focus:ring-orange-700';
+            }
+
+            if (this.modalTipo === 'recebimento') {
+                return 'border border-orange-400 bg-orange-100 text-orange-950 hover:bg-orange-500 hover:text-white focus:ring-orange-700';
+            }
+
+            return 'border border-slate-600 bg-slate-700 text-white hover:bg-slate-800 focus:ring-slate-900';
+        },
+        init() {
+            this.revisaoAberta = false;
+        },
+    }"
+    @if ($roleAtual->value !== 'solicitante') wire:poll.12s @endif
+>
         {{-- Barra superior --}}
         <div class="flex flex-wrap items-center justify-between gap-2">
             @if ($ehAdmin)
@@ -19,15 +79,17 @@
                 <div></div>
             @endif
             <div class="flex items-center gap-2">
+                <!-- Botão Abrir Histórico removido, menu cobre essa navegação -->
                 <button id="enable-push" wire:ignore type="button" class="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1 text-xs text-sky-700">Ativar Push</button>
-                <button wire:click="marcarNotificacoesComoLidas" class="rounded-lg border border-gray-300 px-3 py-1 text-xs">Ler avisos</button>
+                @if ($notifications->isNotEmpty())
+                    <button wire:click="marcarNotificacoesComoLidas" class="rounded-lg border border-gray-300 px-3 py-1 text-xs">Ler Todos os Avisos</button>
+                @endif
             </div>
         </div>
 
         @if (session('status'))
             <div class="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{{ session('status') }}</div>
         @endif
-
         @if ($notifications->isNotEmpty())
             <section class="space-y-2 rounded-2xl bg-amber-50 p-3">
                 <h3 class="text-sm font-semibold text-amber-900">Notificações</h3>
@@ -44,11 +106,31 @@
                             'alta' => 'ALTA',
                             default => 'NORMAL',
                         };
+                        $badgeClasses = match($prioridade) {
+                            'emergencial' => 'border border-red-300 bg-red-100 text-red-900',
+                            'alta' => 'border border-orange-300 bg-orange-100 text-orange-900',
+                            default => 'border border-slate-300 bg-slate-100 text-slate-800',
+                        };
                     @endphp
                     <div class="rounded-lg px-3 py-2 text-sm {{ $classes }}">
                         <div class="mb-1 flex items-center justify-between gap-2">
                             <p class="font-semibold">{{ $notification->data['title'] ?? 'Atualização de fluxo' }}</p>
-                            <span class="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide {{ $prioridade === 'emergencial' ? 'bg-red-600 text-white' : ($prioridade === 'alta' ? 'bg-orange-500 text-white' : 'bg-slate-200 text-slate-700') }}">{{ $badge }}</span>
+                            <div class="flex shrink-0 items-center gap-1.5">
+                                <span class="rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide {{ $badgeClasses }}">{{ $badge }}</span>
+                                <button
+                                    wire:click="marcarNotificacaoLida('{{ $notification->id }}')"
+                                    title="Dar ciência — marcar como lida"
+                                    class="flex h-6 w-6 items-center justify-center rounded-full transition
+                                           {{ $prioridade === 'emergencial'
+                                               ? 'bg-red-200 text-red-800 hover:bg-red-300'
+                                               : ($prioridade === 'alta'
+                                                   ? 'bg-orange-200 text-orange-800 hover:bg-orange-300'
+                                                   : 'bg-slate-200 text-slate-700 hover:bg-slate-300') }}">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
                         @if (! empty($notification->data['requisicao_id']))
                             @php
@@ -67,6 +149,8 @@
             </section>
         @endif
 
+        <section class="space-y-3">
+            <h2 class="text-sm font-semibold text-gray-700">Ação imediata ({{ $requisicoes->count() }})</h2>
         @forelse ($requisicoes as $requisicao)
             @php
                 $urgenciaClass = match($requisicao->urgencia->value) {
@@ -77,18 +161,47 @@
                 };
 
                 $quantidadeExibicao = rtrim(rtrim(number_format((float) $requisicao->quantidade, 3, ',', '.'), '0'), ',');
+                $statusExibicao = $roleAtual->value === 'solicitante'
+                    && $requisicao->status->value === 'disponivel_almoxarifado'
+                    && ! $requisicao->entregue_at
+                    ? 'Aguardando sua confirmação de retirada'
+                    : $requisicao->status->label();
             @endphp
             <article class="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
                 <div class="flex items-start justify-between gap-2">
                     <div>
                         <p class="text-sm font-semibold text-gray-900">#{{ $requisicao->id }} - {{ $requisicao->item_exibicao }}</p>
                         <p class="text-xs text-gray-500">Equipe {{ $requisicao->equipe }} | Solicitante {{ $requisicao->solicitante?->name }}</p>
-                        <p class="text-xs text-gray-500">Status: {{ $requisicao->status->label() }}</p>
+                        <p class="text-xs text-gray-500">Status: {{ $statusExibicao }}</p>
                     </div>
                     <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $urgenciaClass }}">{{ $requisicao->urgencia->label() }}</span>
                 </div>
 
                 <p class="text-sm text-gray-700">{{ $requisicao->especificacao }}</p>
+
+                @if ($requisicao->status->value === 'devolvida_ajuste')
+                    <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                        <p class="font-semibold">Requisição devolvida por {{ strtoupper((string) $requisicao->devolvido_por_role) }}</p>
+                        <p class="mt-1">Essa requisição voltou para ajuste e requer nova ação.</p>
+                        <p class="mt-2"><span class="font-semibold">Motivo:</span> {{ $requisicao->devolucao_motivo ?: 'Motivo não informado.' }}</p>
+                    </div>
+
+                    @if (in_array($roleAtual->value, ['assistente', 'orcamentista'], true) && $requisicao->cotacoes->isNotEmpty())
+                        <div class="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+                            <p class="font-semibold">Valores de orçamento atuais</p>
+                            <div class="mt-2 space-y-1.5">
+                                @foreach ($requisicao->cotacoes as $cotacao)
+                                    <p>
+                                        <span class="font-semibold">{{ $cotacao->fornecedor }}:</span>
+                                        unitário R$ {{ number_format((float) $cotacao->valor_unitario_cotado, 2, ',', '.') }} |
+                                        frete R$ {{ number_format((float) $cotacao->frete, 2, ',', '.') }} |
+                                        total R$ {{ number_format((float) $cotacao->valor_total_real, 2, ',', '.') }}
+                                    </p>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+                @endif
 
                 @if (in_array($roleAtual->value, ['assistente', 'orcamentista'], true))
                     <div class="grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-2">
@@ -102,7 +215,11 @@
                         <p><span class="font-semibold">Tarefa associada:</span> {{ $requisicao->descricao_tarefa ?: 'Não informado' }}</p>
                         <p class="sm:col-span-2"><span class="font-semibold">Link de referência:</span>
                             @if ($requisicao->link_referencia)
-                                <a href="{{ $requisicao->link_referencia }}" target="_blank" rel="noopener" class="text-sky-700 underline">Abrir referência</a>
+                                @if (Str::startsWith($requisicao->link_referencia, ['http://', 'https://']))
+                                    <a href="{{ $requisicao->link_referencia }}" target="_blank" rel="noopener" class="text-sky-700 underline">Abrir referência</a>
+                                @else
+                                    <span class="text-sky-700">{{ $requisicao->link_referencia }}</span>
+                                @endif
                             @else
                                 Não informado
                             @endif
@@ -110,24 +227,53 @@
                     </div>
                 @endif
 
-                @if ($roleAtual->value === 'assistente')
-                    <button wire:click="marcarDeAcordo({{ $requisicao->id }})" class="w-full rounded-xl bg-emerald-600 py-2 text-sm text-white">Dar De Acordo</button>
-                @endif
+                {{-- Bloco removido: ações do assistente agora só via modal customizado --}}
 
                 @if ($roleAtual->value === 'orcamentista')
-                    {{-- Cotações já registradas com opção de remover --}}
+                    {{-- Cotações já registradas com opção de editar/remover --}}
                     @if ($requisicao->cotacoes->isNotEmpty())
                         <div class="space-y-2">
                             <p class="text-xs font-semibold text-gray-500">Cotações registradas:</p>
                             @foreach ($requisicao->cotacoes as $cotacao)
-                                <div class="flex items-start justify-between rounded-xl bg-slate-50 p-2 text-xs text-slate-700">
-                                    <div>
-                                        <p><span class="font-semibold">{{ $cotacao->fornecedor }}</span> — R$ {{ number_format((float) $cotacao->valor_unitario_cotado, 2, ',', '.') }} + frete R$ {{ number_format((float) $cotacao->frete, 2, ',', '.') }}</p>
+                                @if (! empty($cotacoesEditando[$cotacao->id]))
+                                    <div class="space-y-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs">
+                                        <p class="font-semibold text-sky-900">Editando cotação #{{ $cotacao->id }}</p>
+                                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                            <div>
+                                                <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.fornecedor" placeholder="Fornecedor" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('cotacoesEdicoes.'.$cotacao->id.'.fornecedor') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.link_ou_contato" placeholder="Link/Contato" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('cotacoesEdicoes.'.$cotacao->id.'.link_ou_contato') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.valor_unitario_cotado" type="text" placeholder="Valor Unitário (ex: 10,50)" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('cotacoesEdicoes.'.$cotacao->id.'.valor_unitario_cotado') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.frete" type="text" placeholder="Frete (ex: 15,00)" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('cotacoesEdicoes.'.$cotacao->id.'.frete') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                        </div>
+                                        <div class="flex gap-2">
+                                            <button wire:click="salvarEdicaoCotacao({{ $cotacao->id }}, {{ $requisicao->id }})" class="flex-1 rounded-xl border border-sky-700 bg-sky-700 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-sky-800">Salvar</button>
+                                            <button wire:click="cancelarEdicaoCotacao({{ $cotacao->id }})" class="rounded-xl border border-gray-400 bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
+                                        </div>
                                     </div>
-                                    <button wire:click="excluirCotacao({{ $cotacao->id }}, {{ $requisicao->id }})"
-                                        wire:confirm="Remover esta cotação?"
-                                        class="ml-2 rounded-lg bg-red-100 px-2 py-1 text-xs text-red-700">Remover</button>
-                                </div>
+                                @else
+                                    <div class="flex items-start justify-between rounded-xl bg-slate-50 p-2 text-xs text-slate-700">
+                                        <div>
+                                            <p><span class="font-semibold">{{ $cotacao->fornecedor }}</span> — R$ {{ number_format((float) $cotacao->valor_unitario_cotado, 2, ',', '.') }} + frete R$ {{ number_format((float) $cotacao->frete, 2, ',', '.') }}</p>
+                                        </div>
+                                        <div class="ml-2 flex gap-1">
+                                            <button wire:click="iniciarEdicaoCotacao({{ $cotacao->id }})" class="rounded-lg border border-sky-500 bg-sky-100 px-2 py-1 text-xs font-semibold text-sky-950 transition hover:bg-sky-200">Editar</button>
+                                            <button wire:click="excluirCotacao({{ $cotacao->id }}, {{ $requisicao->id }})"
+                                                wire:confirm="Remover esta cotação?"
+                                                class="rounded-lg bg-red-100 px-2 py-1 text-xs text-red-700">Remover</button>
+                                        </div>
+                                    </div>
+                                @endif
                             @endforeach
                         </div>
                     @endif
@@ -164,7 +310,7 @@
                             @error('cotacoes.'.$requisicao->id.'.frete') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                     </div>
-                    <button wire:click="salvarCotacao({{ $requisicao->id }})" class="w-full rounded-xl bg-sky-600 py-2 text-sm text-white">Salvar Cotação</button>
+                    <button wire:click="salvarCotacao({{ $requisicao->id }})" class="w-full rounded-xl border border-sky-700 bg-sky-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800">Salvar Cotação</button>
                 @endif
 
                 @if ($roleAtual->value === 'ssa')
@@ -187,7 +333,13 @@
                         @endif
                     </div>
 
-                    <button wire:click="aprovarSsa({{ $requisicao->id }})" class="w-full rounded-xl bg-violet-600 py-2 text-sm text-white">Aprovar Financeiro</button>
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        @if ($requisicao->status->value !== 'aprovado_ssa')
+                            <button wire:click="aprovarSsa({{ $requisicao->id }})" wire:confirm="Confirmar aprovação financeira desta requisição?" class="w-full rounded-xl border border-violet-500 bg-violet-100 py-2 text-sm font-semibold text-violet-950 shadow-sm transition hover:bg-violet-600 hover:text-white">Aprovar Financeiro</button>
+                        @endif
+                        <button @click="abrirModal('devolver_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-500 hover:text-white">Devolver para Ajuste</button>
+                        <button @click="abrirModal('reprovar_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-600 hover:text-white">Reprovar Definitivamente</button>
+                    </div>
                 @endif
 
                 @if ($roleAtual->value === 'comprador')
@@ -203,7 +355,11 @@
                         <p><span class="font-semibold">Tarefa associada:</span> {{ $requisicao->tem_tarefa ? ($requisicao->descricao_tarefa ?: 'Não informado') : 'Não' }}</p>
                         <p><span class="font-semibold">Link de referência:</span>
                             @if ($requisicao->link_referencia)
-                                <a href="{{ $requisicao->link_referencia }}" target="_blank" rel="noopener" class="text-indigo-700 underline">Abrir referência</a>
+                                @if (Str::startsWith($requisicao->link_referencia, ['http://', 'https://']))
+                                    <a href="{{ $requisicao->link_referencia }}" target="_blank" rel="noopener" class="text-indigo-700 underline">Abrir referência</a>
+                                @else
+                                    <span class="text-indigo-700">{{ $requisicao->link_referencia }}</span>
+                                @endif
                             @else
                                 Não informado
                             @endif
@@ -267,7 +423,9 @@
                             @error('logisticas.'.$requisicao->id.'.palavra_chave') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                     </div>
-                    <button wire:click="registrarCompra({{ $requisicao->id }})" class="w-full rounded-xl bg-indigo-600 py-2 text-sm text-white">Registrar Compra</button>
+                    <button wire:click="registrarCompra({{ $requisicao->id }})" class="w-full rounded-xl border border-indigo-700 bg-indigo-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800">
+                        {{ $requisicao->status->value === 'compra_realizada' ? 'Atualizar Compra' : 'Registrar Compra' }}
+                    </button>
                 @endif
 
                 @if ($roleAtual->value === 'almoxarifado')
@@ -280,6 +438,8 @@
                         <p><span class="font-semibold">Especificação:</span> {{ $requisicao->especificacao }}</p>
                         <p><span class="font-semibold">Quantidade:</span> {{ $quantidadeExibicao }} {{ $requisicao->unidade }}</p>
                         <p><span class="font-semibold">Tarefa associada:</span> {{ $requisicao->tem_tarefa ? ($requisicao->descricao_tarefa ?: 'Não informado') : 'Não' }}</p>
+                        <p><span class="font-semibold">Data da compra:</span> {{ $requisicao->logistica?->data_compra?->format('d/m/Y') ?? 'Não informada' }}</p>
+                        <p><span class="font-semibold">Previsão de entrega:</span> {{ $requisicao->logistica?->previsao_entrega?->format('d/m/Y') ?? 'Não informada' }}</p>
                         <p><span class="font-semibold">Palavra-chave:</span> {{ $requisicao->logistica?->palavra_chave ?? 'Não informada' }}</p>
 
                         @if ($requisicao->cotacoes->isNotEmpty())
@@ -296,16 +456,42 @@
                             </div>
                         @endif
                     </div>
-                    <button wire:click="confirmarRecebimento({{ $requisicao->id }})" class="w-full rounded-xl bg-cyan-700 py-2 text-sm text-white">Confirmar Recebimento</button>
+                    @if ($requisicao->status->value === 'compra_realizada')
+                        <button wire:click="confirmarRecebimento({{ $requisicao->id }})" wire:confirm="Confirmar recebimento desta requisição no almoxarifado?" class="w-full rounded-xl border border-cyan-500 bg-cyan-100 py-2 text-sm font-semibold text-cyan-950 shadow-sm transition hover:bg-cyan-600 hover:text-white">Confirmar Recebimento</button>
+                    @elseif ($requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at && $roleAtual->value === 'almoxarifado')
+                        <div class="rounded-xl border border-cyan-300 bg-cyan-100 p-3 text-xs text-cyan-900">
+                            <p class="font-semibold">Recebido em {{ $requisicao->recebido_at?->format('d/m/Y H:i') }}</p>
+                            <p class="mt-1">Próxima ação: confirmar entrega ao solicitante.</p>
+                        </div>
+                        <button @click="abrirModal('confirmar_entrega', {{ $requisicao->id }})" class="w-full rounded-xl border border-cyan-500 bg-cyan-100 py-2 text-sm font-semibold text-cyan-950 shadow-sm transition hover:bg-cyan-600 hover:text-white">Confirmar Entrega ao Solicitante</button>
+                        <button @click="abrirModal('recebimento', {{ $requisicao->id }})" class="w-full rounded-xl border border-orange-400 bg-orange-100 py-2 text-sm font-semibold text-orange-950 shadow-sm transition hover:bg-orange-500 hover:text-white">Desfazer Recebimento</button>
+
+                    @elseif ($requisicao->status->value === 'entregue_pendente_confirmacao' && $roleAtual->value === 'almoxarifado')
+                        <div class="rounded-xl border border-yellow-300 bg-yellow-50 p-3 text-xs text-yellow-900">
+                            <p class="font-semibold">Entrega já registrada em {{ $requisicao->entregue_at?->format('d/m/Y H:i') }}</p>
+                            <p class="mt-1">O solicitante ainda não confirmou a retirada. Se necessário, você pode desfazer a entrega.</p>
+                        </div>
+                        <button @click="abrirModal('entrega', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-600 hover:text-white">Desfazer Entrega</button>
+                    @endif
                 @endif
 
-                @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado')
-                    <button wire:click="confirmarRetirada({{ $requisicao->id }})" class="w-full rounded-xl bg-emerald-700 py-2 text-sm text-white">Confirmar Retirada</button>
+                @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'entregue_pendente_confirmacao')
+                    <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                        <p class="font-semibold">Material entregue pelo almoxarifado em {{ $requisicao->entregue_at->format('d/m/Y H:i') }}</p>
+                        <p class="mt-1">Confirme a retirada quando receber o material.</p>
+                    </div>
+                    <button wire:click="confirmarRetirada({{ $requisicao->id }})" wire:confirm="Confirmar que você retirou o material desta requisição?" class="w-full rounded-xl border border-emerald-700 bg-emerald-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800">Confirmar Retirada</button>
                 @endif
 
-                {{-- Editar requisição (solicitante ou admin, antes de SSA) --}}
+                @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at)
+                    <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                        <p class="font-semibold">Confirmação de retirada pendente</p>
+                        <p class="mt-1">O almoxarifado informou a entrega do material. Confirme a retirada para concluir a requisição.</p>
+                    </div>
+                    <button wire:click="confirmarRetirada({{ $requisicao->id }})" wire:confirm="Confirmar que você já retirou o material desta requisição?" class="w-full rounded-xl border border-emerald-500 bg-emerald-100 py-2 text-sm font-semibold text-emerald-950 shadow-sm transition hover:bg-emerald-600 hover:text-white">Confirmar que Retirei</button>
+                @endif
                 @if (
-                    in_array($requisicao->status->value, ['nova_solicitacao', 'em_processamento'], true) &&
+                    in_array($requisicao->status->value, ['nova_solicitacao', 'em_processamento', 'devolvida_ajuste'], true) &&
                     ($roleAtual->value === 'solicitante' || $ehAdmin)
                 )
                     @if (! empty($editando[$requisicao->id]))
@@ -364,6 +550,7 @@
                             <div>
                                 <label class="mb-1 block text-xs font-medium text-gray-600">Link de referência</label>
                                 <input wire:model="edicoes.{{ $requisicao->id }}.link_referencia" class="w-full rounded-xl border-gray-300 text-sm" />
+                                <span class="mt-1 block text-xs text-gray-500">Pode ser um link (URL) ou texto de contato do fornecedor (limite de 2000 caracteres).</span>
                             </div>
 
                             <div class="flex items-center gap-2">
@@ -379,17 +566,30 @@
                             @endif
 
                             <div class="flex gap-2">
-                                <button wire:click="salvarEdicao({{ $requisicao->id }})" class="flex-1 rounded-xl bg-amber-600 py-2 text-sm text-white">Salvar alterações</button>
-                                <button wire:click="cancelarEdicao({{ $requisicao->id }})" class="rounded-xl border border-gray-300 px-4 py-2 text-sm text-gray-700">Cancelar</button>
+                                <button wire:click="salvarEdicao({{ $requisicao->id }})" class="flex-1 rounded-xl border border-amber-500 bg-amber-200 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-300">Salvar alterações</button>
+                                <button wire:click="cancelarEdicao({{ $requisicao->id }})" class="rounded-xl border border-gray-400 bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
                             </div>
                         </div>
                     @else
-                        <button wire:click="iniciarEdicao({{ $requisicao->id }})" class="w-full rounded-xl border border-amber-300 bg-amber-50 py-2 text-sm text-amber-800">Editar requisição</button>
+                        <button wire:click="iniciarEdicao({{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-200">Editar requisição</button>
                     @endif
                 @endif
 
                 {{-- Histórico --}}
-                <details class="rounded-xl border border-gray-100">
+                <details
+                    class="rounded-xl border border-gray-100"
+                    x-data="{
+                        aberto: false,
+                        init() {
+                            const chave = 'painel-compras:hist-req:' + @js((string) auth()->id()) + ':' + @js($roleAtual->value) + ':acao:' + @js((string) $requisicao->id);
+                            const salvo = localStorage.getItem(chave);
+                            this.aberto = salvo === '1';
+                            this.$watch('aberto', (valor) => localStorage.setItem(chave, valor ? '1' : '0'));
+                        },
+                    }"
+                    :open="aberto"
+                    @toggle="aberto = $event.target.open"
+                >
                     <summary class="cursor-pointer px-3 py-2 text-xs font-medium text-gray-500 select-none">Histórico</summary>
                     <div class="space-y-1 px-3 pb-3 pt-1 text-xs text-gray-600">
                         <p>✦ Criada em {{ $requisicao->created_at->format('d/m/Y H:i') }} por {{ $requisicao->solicitante?->name }}</p>
@@ -408,6 +608,20 @@
                             <p>✦ Aprovado pelo SSA em {{ $requisicao->ssa_aprovado_at->format('d/m/Y H:i') }}</p>
                         @endif
 
+                        @if ($requisicao->devolvido_at)
+                            <p>✦ Devolvida para ajustes por {{ strtoupper((string) $requisicao->devolvido_por_role) }} em {{ $requisicao->devolvido_at->format('d/m/Y H:i') }}</p>
+                            @if ($requisicao->devolucao_motivo)
+                                <p>✦ Motivo da devolução: {{ $requisicao->devolucao_motivo }}</p>
+                            @endif
+                        @endif
+
+                        @if ($requisicao->reprovado_at)
+                            <p>✦ Reprovada por {{ strtoupper((string) $requisicao->reprovado_por_role) }} em {{ $requisicao->reprovado_at->format('d/m/Y H:i') }}</p>
+                            @if ($requisicao->reprovacao_motivo)
+                                <p>✦ Motivo da reprovação: {{ $requisicao->reprovacao_motivo }}</p>
+                            @endif
+                        @endif
+
                         @if ($requisicao->logistica?->data_compra)
                             <p>✦ Compra registrada: {{ \Carbon\Carbon::parse($requisicao->logistica->data_compra)->format('d/m/Y') }} — Previsão: {{ \Carbon\Carbon::parse($requisicao->logistica->previsao_entrega)->format('d/m/Y') }}</p>
                         @endif
@@ -416,8 +630,21 @@
                             <p>✦ Recebido no almoxarifado em {{ $requisicao->recebido_at->format('d/m/Y H:i') }} ({{ rtrim(rtrim(number_format((float) $requisicao->quantidade_recebida, 3, ',', '.'), '0'), ',') }} {{ $requisicao->unidade }})</p>
                         @endif
 
-                        @if ($requisicao->status->value === 'concluido')
+                        @if ($requisicao->entregue_at)
+                            <p>✦ Entregue ao solicitante pelo almoxarifado em {{ $requisicao->entregue_at->format('d/m/Y H:i') }}</p>
+                        @endif
+
+                        @if ($requisicao->retirado_at)
+                            <p>✦ Retirada confirmada pelo solicitante em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
+                        @elseif ($requisicao->status->value === 'concluido')
                             <p>✦ Retirado pelo solicitante — Concluído</p>
+                        @endif
+
+                        @if ($requisicao->historicos->isNotEmpty())
+                            <p class="pt-1 font-semibold text-gray-500">Eventos registrados:</p>
+                            @foreach ($requisicao->historicos->sortBy('id') as $evento)
+                                <p>✦ {{ $evento->created_at?->format('d/m/Y H:i') }} — {{ $evento->descricao }}</p>
+                            @endforeach
                         @endif
                     </div>
                 </details>
@@ -425,21 +652,21 @@
         @empty
             <div class="rounded-2xl bg-white p-5 text-sm text-gray-500 shadow-sm">
                 @if ($roleAtual->value === 'solicitante')
-                    Nenhuma requisição aguardando retirada.
+                    Nenhuma requisição para ação imediata.
                 @else
-                    Nenhuma requisição na sua mesa.
+                    Nenhuma requisição para ação imediata.
                 @endif
             </div>
         @endforelse
+        </section>
 
-        {{-- Em andamento (solicitante: requisições sendo processadas, sem ação necessária) --}}
-        @if ($acompanhamentoRequisicoes->isNotEmpty())
-            <details class="rounded-2xl bg-white shadow-sm">
+        {{-- Pode revisar (ainda permite ajuste/correção) --}}
+        <details class="rounded-2xl bg-white shadow-sm" :open="revisaoAberta" @toggle="revisaoAberta = $event.target.open">
                 <summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-600 select-none">
-                    Em andamento ({{ $acompanhamentoRequisicoes->count() }})
+                    Pode revisar ({{ $revisaoRequisicoes->count() }})
                 </summary>
                 <div class="space-y-3 px-4 pb-4">
-                    @foreach ($acompanhamentoRequisicoes as $requisicao)
+                    @forelse ($revisaoRequisicoes as $requisicao)
                         @php
                             $urgenciaClass = match($requisicao->urgencia->value) {
                                 'baixa' => 'bg-slate-100 text-slate-700',
@@ -449,112 +676,343 @@
                             };
                             $quantidadeExibicao = rtrim(rtrim(number_format((float) $requisicao->quantidade, 3, ',', '.'), '0'), ',');
                         @endphp
-                        <article class="space-y-1 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm">
-                            <div class="flex items-start justify-between gap-2">
-                                <div>
-                                    <p class="font-semibold text-gray-700">#{{ $requisicao->id }} - {{ $requisicao->item_exibicao }}</p>
-                                    <p class="text-xs text-gray-500">{{ $quantidadeExibicao }} {{ $requisicao->unidade }}</p>
+                        <details
+                            class="rounded-xl border border-blue-100 bg-blue-50 text-sm"
+                            x-data="{ aberto: false }"
+                            :open="aberto"
+                            @toggle="aberto = $event.target.open"
+                        >
+                            <summary class="cursor-pointer list-none p-4 select-none">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div>
+                                        <p class="font-semibold text-gray-700">#{{ $requisicao->id }} - {{ $requisicao->item_exibicao }}</p>
+                                        <p class="text-xs text-gray-500">{{ $quantidadeExibicao }} {{ $requisicao->unidade }}</p>
+                                    </div>
+                                    <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $urgenciaClass }}">{{ $requisicao->urgencia->label() }}</span>
                                 </div>
-                                <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $urgenciaClass }}">{{ $requisicao->urgencia->label() }}</span>
-                            </div>
-                            <p class="text-xs font-medium text-blue-700">{{ $requisicao->status->label() }}</p>
-                            @if ($requisicao->logistica?->previsao_entrega)
-                                <p class="text-xs text-gray-500">Previsão de entrega: {{ \Carbon\Carbon::parse($requisicao->logistica->previsao_entrega)->format('d/m/Y') }}</p>
-                            @endif
-                        </article>
-                    @endforeach
-                </div>
-            </details>
-        @endif
-
-        {{-- Seção de histórico --}}
-        @if ($historicoRequisicoes->isNotEmpty())
-            <details class="rounded-2xl bg-white shadow-sm">
-                <summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-600 select-none">
-                    Histórico ({{ $historicoRequisicoes->count() }})
-                </summary>
-                <div class="space-y-3 px-4 pb-4">
-                    @foreach ($historicoRequisicoes as $requisicao)
-                        @php
-                            $urgenciaClass = match($requisicao->urgencia->value) {
-                                'baixa' => 'bg-slate-100 text-slate-700',
-                                'media' => 'bg-yellow-100 text-yellow-700',
-                                'alta' => 'bg-orange-100 text-orange-700',
-                                'emergencial' => 'bg-red-100 text-red-700',
-                            };
-                            $quantidadeExibicao = rtrim(rtrim(number_format((float) $requisicao->quantidade, 3, ',', '.'), '0'), ',');
-
-                            $atuacaoResumo = match($roleAtual->value) {
-                                'solicitante' => $requisicao->status->value === 'concluido'
-                                    ? 'Retirada confirmada pelo solicitante.'
-                                    : 'Solicitação criada pelo solicitante.',
-                                'assistente' => $requisicao->assistente_de_acordo
-                                    ? 'De acordo do assistente registrado.'
-                                    : 'Sem atuação do assistente.',
-                                'orcamentista' => $requisicao->cotacoes->isNotEmpty()
-                                    ? $requisicao->cotacoes->count().' cotação(ões) registrada(s).'
-                                    : 'Sem cotação registrada.',
-                                'ssa' => $requisicao->ssa_aprovado_at
-                                    ? 'Aprovação financeira do SSA registrada.'
-                                    : 'Sem aprovação SSA registrada.',
-                                'comprador' => $requisicao->logistica?->data_compra
-                                    ? 'Compra registrada pelo comprador.'
-                                    : 'Sem registro de compra.',
-                                'almoxarifado' => $requisicao->recebido_at
-                                    ? 'Recebimento confirmado no almoxarifado.'
-                                    : 'Sem recebimento confirmado.',
-                                default => 'Atuação registrada no fluxo.',
-                            };
-                        @endphp
-                        <article class="space-y-2 rounded-xl border border-gray-100 bg-gray-50 p-4 text-sm">
-                            <div class="flex items-start justify-between gap-2">
-                                <div>
-                                    <p class="font-semibold text-gray-700">#{{ $requisicao->id }} - {{ $requisicao->item_exibicao }}</p>
-                                    <p class="text-xs text-gray-500">Equipe {{ $requisicao->equipe }} | {{ $requisicao->solicitante?->name }}</p>
-                                    <p class="text-xs text-gray-500">Status: {{ $requisicao->status->label() }}</p>
-                                    <p class="text-xs font-medium text-indigo-700">Sua atuação: {{ $atuacaoResumo }}</p>
+                                <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                    <p class="text-xs font-medium text-blue-700">{{ $roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at ? 'Aguardando sua confirmação de retirada' : $requisicao->status->label() }}</p>
+                                    <span class="text-[11px] font-medium text-blue-700" x-show="!aberto">Clique para abrir e revisar ação</span>
                                 </div>
-                                <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $urgenciaClass }}">{{ $requisicao->urgencia->label() }}</span>
-                            </div>
+                                @if ($requisicao->logistica?->previsao_entrega)
+                                    <p class="mt-1 text-xs text-gray-500">Previsão de entrega: {{ \Carbon\Carbon::parse($requisicao->logistica->previsao_entrega)->format('d/m/Y') }}</p>
+                                @endif
+                            </summary>
 
-                            <p class="text-xs text-gray-600">{{ $requisicao->especificacao }}</p>
-                            <p class="text-xs text-gray-500">Quantidade: {{ $quantidadeExibicao }} {{ $requisicao->unidade }}</p>
+                            <div class="space-y-2 px-4 pb-4 pt-0 border-t border-blue-100">
+                            @if ($requisicao->status->value === 'devolvida_ajuste')
+                                <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                                    <p class="font-semibold">Requisição devolvida por {{ strtoupper((string) $requisicao->devolvido_por_role) }}</p>
+                                    <p class="mt-1">Essa requisição voltou para ajuste e requer nova ação.</p>
+                                    <p class="mt-2"><span class="font-semibold">Motivo:</span> {{ $requisicao->devolucao_motivo ?: 'Motivo não informado.' }}</p>
+                                </div>
 
-                            @if ($requisicao->cotacoes->isNotEmpty())
-                                <div class="space-y-1">
-                                    <p class="text-xs font-semibold text-gray-500">Cotações:</p>
-                                    @foreach ($requisicao->cotacoes as $cotacao)
-                                        <div class="rounded-lg bg-white px-3 py-2 text-xs text-slate-600">
-                                            <span class="font-semibold">{{ $cotacao->fornecedor }}</span>
-                                            — Unitário: R$ {{ number_format((float) $cotacao->valor_unitario_cotado, 2, ',', '.') }}
-                                            | Frete: R$ {{ number_format((float) $cotacao->frete, 2, ',', '.') }}
-                                            | Total: R$ {{ number_format((float) $cotacao->valor_total_real, 2, ',', '.') }}
+                                @if (in_array($roleAtual->value, ['assistente', 'orcamentista'], true) && $requisicao->cotacoes->isNotEmpty())
+                                    <div class="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+                                        <p class="font-semibold">Valores de orçamento atuais</p>
+                                        <div class="mt-2 space-y-1.5">
+                                            @foreach ($requisicao->cotacoes as $cotacao)
+                                                <p>
+                                                    <span class="font-semibold">{{ $cotacao->fornecedor }}:</span>
+                                                    unitário R$ {{ number_format((float) $cotacao->valor_unitario_cotado, 2, ',', '.') }} |
+                                                    frete R$ {{ number_format((float) $cotacao->frete, 2, ',', '.') }} |
+                                                    total R$ {{ number_format((float) $cotacao->valor_total_real, 2, ',', '.') }}
+                                                </p>
+                                            @endforeach
                                         </div>
+                                    </div>
+                                @endif
+                            @endif
+                            @if ($roleAtual->value === 'comprador' && $requisicao->status->value === 'compra_realizada')
+                                <div class="space-y-2 rounded-xl bg-indigo-50 p-3 text-xs text-indigo-900">
+                                    <p><span class="font-semibold">Equipe:</span> {{ $requisicao->equipe }}</p>
+                                    <p><span class="font-semibold">Categoria:</span> {{ $requisicao->categoria ?? 'Não informada' }}</p>
+                                    <p><span class="font-semibold">O que será comprado:</span> {{ $requisicao->item_exibicao }}</p>
+                                    <p><span class="font-semibold">Solicitante:</span> {{ $requisicao->solicitante?->name }}</p>
+                                </div>
+
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                    <div>
+                                        <label class="mb-1 block text-xs font-medium text-gray-600">Data da compra</label>
+                                        <input wire:model="logisticas.{{ $requisicao->id }}.data_compra" type="date" class="w-full rounded-xl border-gray-300 text-sm" />
+                                        @error('logisticas.'.$requisicao->id.'.data_compra') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-xs font-medium text-gray-600">Previsão de entrega</label>
+                                        <input wire:model="logisticas.{{ $requisicao->id }}.previsao_entrega" type="date" class="w-full rounded-xl border-gray-300 text-sm" />
+                                        @error('logisticas.'.$requisicao->id.'.previsao_entrega') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-xs font-medium text-gray-600">Palavra-chave</label>
+                                        <input wire:model="logisticas.{{ $requisicao->id }}.palavra_chave" placeholder="Ex: NF 12345" class="w-full rounded-xl border-gray-300 text-sm" />
+                                        <p class="mt-1 text-xs text-gray-500">Opcional</p>
+                                        @error('logisticas.'.$requisicao->id.'.palavra_chave') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                </div>
+                                <button wire:click="registrarCompra({{ $requisicao->id }})" wire:confirm="Confirmar atualização da compra desta requisição?" class="w-full rounded-xl border border-indigo-700 bg-indigo-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800">Atualizar Compra</button>
+                            @endif
+                            @if ($roleAtual->value === 'orcamentista' && $requisicao->cotacoes->isNotEmpty())
+                                <div class="space-y-2 rounded-xl bg-white p-3">
+                                    <p class="text-xs font-semibold text-gray-500">Cotações registradas:</p>
+                                    @foreach ($requisicao->cotacoes as $cotacao)
+                                        @if (! empty($cotacoesEditando[$cotacao->id]))
+                                            <div class="space-y-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs">
+                                                <p class="font-semibold text-sky-900">Editando cotação #{{ $cotacao->id }}</p>
+                                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                                    <div>
+                                                        <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.fornecedor" placeholder="Fornecedor" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                        @error('cotacoesEdicoes.'.$cotacao->id.'.fornecedor') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                                    </div>
+                                                    <div>
+                                                        <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.link_ou_contato" placeholder="Link/Contato" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                        @error('cotacoesEdicoes.'.$cotacao->id.'.link_ou_contato') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                                    </div>
+                                                    <div>
+                                                        <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.valor_unitario_cotado" type="text" placeholder="Valor Unitário (ex: 10,50)" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                        @error('cotacoesEdicoes.'.$cotacao->id.'.valor_unitario_cotado') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                                    </div>
+                                                    <div>
+                                                        <input wire:model="cotacoesEdicoes.{{ $cotacao->id }}.frete" type="text" placeholder="Frete (ex: 15,00)" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                        @error('cotacoesEdicoes.'.$cotacao->id.'.frete') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                                    </div>
+                                                </div>
+                                                <div class="flex gap-2">
+                                                    <button wire:click="salvarEdicaoCotacao({{ $cotacao->id }}, {{ $requisicao->id }})" wire:confirm="Confirmar atualização desta cotação?" class="flex-1 rounded-xl border border-sky-700 bg-sky-700 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-sky-800">Salvar</button>
+                                                    <button wire:click="cancelarEdicaoCotacao({{ $cotacao->id }})" class="rounded-xl border border-gray-400 bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
+                                                </div>
+                                            </div>
+                                        @else
+                                            <div class="flex items-start justify-between rounded-xl bg-slate-50 p-2 text-xs text-slate-700">
+                                                <div>
+                                                    <p><span class="font-semibold">{{ $cotacao->fornecedor }}</span> — R$ {{ number_format((float) $cotacao->valor_unitario_cotado, 2, ',', '.') }} + frete R$ {{ number_format((float) $cotacao->frete, 2, ',', '.') }}</p>
+                                                </div>
+                                                <button wire:click="iniciarEdicaoCotacao({{ $cotacao->id }})" class="ml-2 rounded-lg border border-sky-500 bg-sky-100 px-2 py-1 text-xs font-semibold text-sky-950 transition hover:bg-sky-200">Editar valores</button>
+                                            </div>
+                                        @endif
                                     @endforeach
                                 </div>
                             @endif
-
-                            @if ($requisicao->logistica?->data_compra)
-                                <p class="text-xs text-gray-500">
-                                    Comprado em {{ \Carbon\Carbon::parse($requisicao->logistica->data_compra)->format('d/m/Y') }}
-                                    — Previsão: {{ \Carbon\Carbon::parse($requisicao->logistica->previsao_entrega)->format('d/m/Y') }}
-                                    @if ($requisicao->logistica->palavra_chave)
-                                        | Palavra-chave: {{ $requisicao->logistica->palavra_chave }}
+                            @if ($roleAtual->value === 'solicitante' && in_array($requisicao->status->value, ['nova_solicitacao', 'em_processamento'], true))
+                                @if (! empty($editando[$requisicao->id]))
+                                    <div class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+                                        <p class="font-semibold text-amber-800">Editando requisição #{{ $requisicao->id }}</p>
+                                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Equipe</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.equipe" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('edicoes.'.$requisicao->id.'.equipe') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Categoria da Requisição</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.categoria" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('edicoes.'.$requisicao->id.'.categoria') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div class="sm:col-span-2">
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">O que será comprado</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.item_solicitado" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('edicoes.'.$requisicao->id.'.item_solicitado') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Marca</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.marca" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('edicoes.'.$requisicao->id.'.marca') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Modelo</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.modelo" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('edicoes.'.$requisicao->id.'.modelo') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Quantidade</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.quantidade" type="text" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                @error('edicoes.'.$requisicao->id.'.quantidade') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                            </div>
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Unidade</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.unidade" class="w-full rounded-xl border-gray-300 text-sm" />
+                                            </div>
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Valor total estimado</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.valor_estimado" type="text" placeholder="Ex: 150,00" class="w-full rounded-xl border-gray-300 text-sm" />
+                                                <span class="mt-1 block text-xs text-gray-500">Total com fretes, impostos etc...</span>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label class="mb-1 block text-xs font-medium text-gray-600">Especificação</label>
+                                            <textarea wire:model="edicoes.{{ $requisicao->id }}.especificacao" rows="3" class="w-full rounded-xl border-gray-300 text-sm"></textarea>
+                                            @error('edicoes.'.$requisicao->id.'.especificacao') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                                        </div>
+                                        <div>
+                                            <label class="mb-1 block text-xs font-medium text-gray-600">Link de referência</label>
+                                            <input wire:model="edicoes.{{ $requisicao->id }}.link_referencia" class="w-full rounded-xl border-gray-300 text-sm" />
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <input wire:model.live="edicoes.{{ $requisicao->id }}.tem_tarefa" type="checkbox" id="acomp_tem_tarefa_{{ $requisicao->id }}" class="rounded border-gray-300" />
+                                            <label for="acomp_tem_tarefa_{{ $requisicao->id }}" class="text-xs text-gray-700">Tem tarefa associada?</label>
+                                        </div>
+                                        @if (! empty($edicoes[$requisicao->id]['tem_tarefa']))
+                                            <div>
+                                                <label class="mb-1 block text-xs font-medium text-gray-600">Nome da tarefa associada</label>
+                                                <input wire:model="edicoes.{{ $requisicao->id }}.descricao_tarefa" class="w-full rounded-xl border-gray-300 text-sm" />
+                                            </div>
+                                        @endif
+                                        <div class="flex gap-2">
+                                            <button wire:click="salvarEdicao({{ $requisicao->id }})" wire:confirm="Confirmar salvamento das alterações desta requisição?" class="flex-1 rounded-xl border border-amber-500 bg-amber-200 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-300">Salvar alterações</button>
+                                            <button wire:click="cancelarEdicao({{ $requisicao->id }})" class="rounded-xl border border-gray-400 bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
+                                        </div>
+                                    </div>
+                                @else
+                                    <button wire:click="iniciarEdicao({{ $requisicao->id }})" class="w-full rounded-xl border border-blue-600 bg-blue-100 py-2 text-sm font-semibold text-blue-950 shadow-sm transition hover:bg-blue-200">Editar requisição</button>
+                                @endif
+                            @endif
+                            @if ($roleAtual->value === 'assistente' && (
+                                ($requisicao->assistente_de_acordo && in_array($requisicao->status->value, ['em_processamento', 'validado_cotado'], true))
+                                || ($requisicao->status->value === 'devolvida_ajuste' && in_array($requisicao->devolvido_por_role, ['assistente', 'ssa'], true))
+                                || ($requisicao->status->value === 'reprovada' && $requisicao->reprovado_por_role === 'assistente' && $requisicao->reprovado_at && $requisicao->reprovado_at->gte(now()->subDay()))
+                            ))
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                    @if (! $requisicao->assistente_de_acordo)
+                                        <button @click="abrirModal('de_acordo_assist', {{ $requisicao->id }})" class="w-full rounded-xl border !border-emerald-500 !bg-emerald-300 py-2 text-sm font-semibold !text-emerald-950 shadow-sm transition hover:!bg-emerald-400">Dar De Acordo</button>
                                     @endif
-                                </p>
+                                    @if (! ($requisicao->status->value === 'devolvida_ajuste' && $requisicao->devolvido_por_role === 'assistente'))
+                                        <button @click="abrirModal('devolver_assist', {{ $requisicao->id }})" class="w-full rounded-xl border border-orange-400 bg-orange-100 py-2 text-sm font-semibold text-orange-950 shadow-sm transition hover:bg-orange-200">Devolver para Ajustes</button>
+                                    @endif
+                                    @if (! ($requisicao->status->value === 'reprovada' && $requisicao->reprovado_por_role === 'assistente'))
+                                        <button @click="abrirModal('reprovar_assist', {{ $requisicao->id }})" class="w-full rounded-xl border !border-red-500 !bg-red-300 py-2 text-sm font-semibold !text-red-950 shadow-sm transition hover:!bg-red-400">Reprovar Definitivamente</button>
+                                    @endif
+                                </div>
                             @endif
 
-                            @if ($requisicao->recebido_at)
-                                <p class="text-xs text-gray-500">
-                                    Recebido em {{ $requisicao->recebido_at->format('d/m/Y') }}
-                                    ({{ rtrim(rtrim(number_format((float) $requisicao->quantidade_recebida, 3, ',', '.'), '0'), ',') }} {{ $requisicao->unidade }})
-                                </p>
+                            @if ($roleAtual->value === 'ssa' && (
+                                $requisicao->status->value === 'aprovado_ssa'
+                                || (
+                                    $requisicao->status->value === 'reprovada'
+                                    && $requisicao->reprovado_por_role === 'ssa'
+                                    && $requisicao->reprovado_at
+                                    && $requisicao->reprovado_at->gte(now()->subDay())
+                                )
+                                || ($requisicao->status->value === 'devolvida_ajuste' && $requisicao->devolvido_por_role === 'ssa')
+                            ))
+
+
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                    @if ($requisicao->status->value !== 'aprovado_ssa')
+                                        <button wire:click="aprovarSsa({{ $requisicao->id }})" wire:confirm="Confirmar mudança para Aprovada pelo SSA?" class="w-full rounded-xl border border-violet-500 bg-violet-100 py-2 text-sm font-semibold text-violet-950 shadow-sm transition hover:bg-violet-600 hover:text-white">Aprovar Financeiro</button>
+                                    @endif
+                                    @if (! ($requisicao->status->value === 'devolvida_ajuste' && $requisicao->devolvido_por_role === 'ssa'))
+                                        <button @click="abrirModal('devolver_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-500 hover:text-white">Devolver para Ajuste</button>
+                                    @endif
+                                    @if (! ($requisicao->status->value === 'reprovada' && $requisicao->reprovado_por_role === 'ssa'))
+                                        <button @click="abrirModal('reprovar_ssa', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-600 hover:text-white">Reprovar Definitivamente</button>
+                                    @endif
+                                </div>
                             @endif
-                        </article>
-                    @endforeach
+
+                            @if ($roleAtual->value === 'almoxarifado' && $requisicao->status->value === 'entregue_pendente_confirmacao')
+                                <div class="rounded-xl border border-cyan-300 bg-cyan-50 p-3 text-xs text-cyan-900">
+                                    <p class="font-semibold">Entrega registrada em {{ $requisicao->entregue_at?->format('d/m/Y H:i') }}</p>
+                                    <p class="mt-1">Pode revisar este status para corrigir eventual entrega incorreta.</p>
+                                </div>
+                                <button @click="abrirModal('entrega', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-600 hover:text-white">Desfazer Entrega</button>
+                            @endif
+
+                            @if (in_array($roleAtual->value, ['solicitante', 'assistente', 'orcamentista', 'comprador', 'almoxarifado', 'ssa'], true))
+                                <details
+                                    class="rounded-xl border border-gray-100 bg-white"
+                                    x-data="{
+                                        aberto: false,
+                                        init() {
+                                            const chave = 'painel-compras:hist-req:' + @js((string) auth()->id()) + ':' + @js($roleAtual->value) + ':revisao:' + @js((string) $requisicao->id);
+                                            const salvo = localStorage.getItem(chave);
+                                            this.aberto = salvo === '1';
+                                            this.$watch('aberto', (valor) => localStorage.setItem(chave, valor ? '1' : '0'));
+                                        },
+                                    }"
+                                    :open="aberto"
+                                    @toggle="aberto = $event.target.open"
+                                >
+                                    <summary class="cursor-pointer px-3 py-2 text-xs font-medium text-gray-500 select-none">Histórico da requisição</summary>
+                                    <div class="space-y-1 px-3 pb-3 pt-1 text-xs text-gray-600">
+                                        <p>✦ Criada em {{ $requisicao->created_at->format('d/m/Y H:i') }} por {{ $requisicao->solicitante?->name }}</p>
+                                        @if ($requisicao->assistente_de_acordo)
+                                            <p>✦ Assistente de acordo em {{ $requisicao->assistente_validado_at?->format('d/m/Y H:i') ?? '—' }}</p>
+                                        @endif
+                                        @if ($requisicao->cotacoes->isNotEmpty())
+                                            @foreach ($requisicao->cotacoes as $cotacao)
+                                                <p>✦ Cotação ({{ $cotacao->fornecedor }}) adicionada em {{ $cotacao->created_at->format('d/m/Y H:i') }}</p>
+                                            @endforeach
+                                        @endif
+                                        @if ($requisicao->ssa_aprovado_at)
+                                            <p>✦ Aprovado pelo SSA em {{ $requisicao->ssa_aprovado_at->format('d/m/Y H:i') }}</p>
+                                        @endif
+                                        @if ($requisicao->devolvido_at)
+                                            <p>✦ Devolvida para ajustes por {{ strtoupper((string) $requisicao->devolvido_por_role) }} em {{ $requisicao->devolvido_at->format('d/m/Y H:i') }}</p>
+                                            @if ($requisicao->devolucao_motivo)
+                                                <p>✦ Motivo da devolução: {{ $requisicao->devolucao_motivo }}</p>
+                                            @endif
+                                        @endif
+                                        @if ($requisicao->reprovado_at)
+                                            <p>✦ Reprovada por {{ strtoupper((string) $requisicao->reprovado_por_role) }} em {{ $requisicao->reprovado_at->format('d/m/Y H:i') }}</p>
+                                            @if ($requisicao->reprovacao_motivo)
+                                                <p>✦ Motivo da reprovação: {{ $requisicao->reprovacao_motivo }}</p>
+                                            @endif
+                                        @endif
+                                        @if ($requisicao->logistica?->data_compra)
+                                            <p>✦ Compra registrada: {{ \Carbon\Carbon::parse($requisicao->logistica->data_compra)->format('d/m/Y') }} — Previsão: {{ \Carbon\Carbon::parse($requisicao->logistica->previsao_entrega)->format('d/m/Y') }}</p>
+                                        @endif
+                                        @if ($requisicao->recebido_at)
+                                            <p>✦ Recebido no almoxarifado em {{ $requisicao->recebido_at->format('d/m/Y H:i') }} ({{ rtrim(rtrim(number_format((float) $requisicao->quantidade_recebida, 3, ',', '.'), '0'), ',') }} {{ $requisicao->unidade }})</p>
+                                        @endif
+                                        @if ($requisicao->entregue_at)
+                                            <p>✦ Entregue ao solicitante pelo almoxarifado em {{ $requisicao->entregue_at->format('d/m/Y H:i') }}</p>
+                                        @endif
+                                        @if ($requisicao->retirado_at)
+                                            <p>✦ Retirada confirmada pelo solicitante em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
+                                        @elseif ($requisicao->status->value === 'concluido')
+                                            <p>✦ Retirado pelo solicitante — Concluído</p>
+                                        @endif
+
+                                        @if ($requisicao->historicos->isNotEmpty())
+                                            <p class="pt-1 font-semibold text-gray-500">Eventos registrados:</p>
+                                            @foreach ($requisicao->historicos->sortBy('id') as $evento)
+                                                <p>✦ {{ $evento->created_at?->format('d/m/Y H:i') }} — {{ $evento->descricao }}</p>
+                                            @endforeach
+                                        @endif
+                                    </div>
+                                </details>
+                            @endif
+                            </div>
+                        </details>
+                    @empty
+                        <div class="rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm text-gray-500">
+                            Nenhuma requisição para revisar no momento.
+                        </div>
+                    @endforelse
                 </div>
             </details>
-        @endif
+
+        <div
+            x-show="modalDesfazer"
+            x-cloak
+            style="background: rgba(0,0,0,0.35)"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4"
+            @keydown.escape.window="cancelarModal"
+        >
+            <div class="w-full max-w-md rounded-xl border-2 border-orange-400 bg-white p-6 shadow-2xl">
+                <h2 class="mb-2 text-lg font-bold text-orange-900" x-text="['de_acordo_assist', 'confirmar_entrega'].includes(modalTipo) ? 'Confirmação' : 'Informe o motivo'"></h2>
+                <p x-show="modalTipo === 'de_acordo_assist'" class="text-sm text-slate-600">Confirme que deseja registrar De Acordo para esta requisição.</p>
+                <p x-show="modalTipo === 'confirmar_entrega'" class="text-sm text-slate-600">Confirme que o material foi entregue ao solicitante.</p>
+                <div x-show="!['de_acordo_assist', 'confirmar_entrega'].includes(modalTipo)" class="space-y-2">
+                    <label for="modal_motivo" class="block text-xs font-medium text-slate-700">Motivo</label>
+                    <textarea id="modal_motivo" name="modal_motivo" x-ref="motivoInput" x-model="modalMotivo" rows="3" class="w-full rounded-xl border-orange-300 text-sm" placeholder="Explique o motivo..."></textarea>
+                    <p x-show="!modalMotivo.trim()" class="text-xs text-red-600">O motivo é obrigatório.</p>
+                </div>
+                <div class="mt-4 flex justify-end gap-2">
+                    <button @click="cancelarModal" type="button" class="rounded-lg border border-gray-400 bg-gray-100 px-4 py-1.5 text-sm font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
+                    <button @click="confirmarModal" :disabled="!['de_acordo_assist', 'confirmar_entrega'].includes(modalTipo) && !modalMotivo.trim()" type="button" :class="classesBotaoConfirmar()" class="rounded-lg px-4 py-2 text-sm font-extrabold tracking-wide shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Confirmar</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -650,3 +1108,5 @@
             button.addEventListener('click', subscribePush);
         })();
     </script>
+
+

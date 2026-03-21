@@ -36,8 +36,16 @@ class Requisicao extends Model
         'assistente_de_acordo',
         'assistente_validado_at',
         'ssa_aprovado_at',
+        'devolucao_motivo',
+        'devolvido_por_role',
+        'devolvido_at',
+        'reprovacao_motivo',
+        'reprovado_por_role',
+        'reprovado_at',
         'quantidade_recebida',
         'recebido_at',
+        'entregue_at',
+        'retirado_at',
     ];
 
     protected function casts(): array
@@ -49,7 +57,11 @@ class Requisicao extends Model
             'assistente_de_acordo' => 'boolean',
             'assistente_validado_at' => 'datetime',
             'ssa_aprovado_at' => 'datetime',
+            'devolvido_at' => 'datetime',
+            'reprovado_at' => 'datetime',
             'recebido_at' => 'datetime',
+            'entregue_at' => 'datetime',
+            'retirado_at' => 'datetime',
             'urgencia' => Urgencia::class,
             'status' => RequisicaoStatus::class,
         ];
@@ -68,6 +80,11 @@ class Requisicao extends Model
     public function logistica(): HasOne
     {
         return $this->hasOne(Logistica::class);
+    }
+
+    public function historicos(): HasMany
+    {
+        return $this->hasMany(RequisicaoHistorico::class)->latest('id');
     }
 
     public function getItemExibicaoAttribute(): string

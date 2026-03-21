@@ -41,7 +41,7 @@ class NovaRequisicao extends Component
             'especificacao' => ['required', 'string', 'max:2000'],
             'quantidade' => ['required', 'numeric', 'min:0.001'],
             'unidade' => ['required', 'in:Un,Kg,M'],
-            'link_referencia' => ['nullable', 'url', 'max:2000'],
+            'link_referencia' => ['nullable', 'string', 'max:2000'],
             'valor_estimado' => ['nullable', 'numeric', 'min:0'],
             'urgencia' => ['required', 'in:baixa,media,alta,emergencial'],
         ];
@@ -54,7 +54,6 @@ class NovaRequisicao extends Component
             'numeric' => 'O campo :attribute deve ser numérico.',
             'min.numeric' => 'O campo :attribute deve ser maior ou igual a :min.',
             'max' => 'O campo :attribute não pode ter mais de :max caracteres.',
-            'link_referencia.url' => 'Informe uma URL válida, iniciando com http:// ou https://.',
             'unidade.in' => 'Selecione uma unidade valida (Un, Kg ou M).',
             'urgencia.in' => 'Selecione uma urgência válida.',
         ];

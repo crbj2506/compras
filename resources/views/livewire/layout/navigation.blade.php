@@ -38,9 +38,19 @@ new class extends Component
                         {{ __('Mesa de Trabalho') }}
                     </x-nav-link>
 
+                    <x-nav-link :href="route('compras.historico')" :active="request()->routeIs('compras.historico')" wire:navigate>
+                        {{ __('Histórico') }}
+                    </x-nav-link>
+
                     @if (auth()->user()?->hasRole('solicitante'))
                         <x-nav-link :href="route('requisicoes.nova')" :active="request()->routeIs('requisicoes.nova')" wire:navigate>
                             {{ __('Nova Requisição') }}
+                        </x-nav-link>
+                    @endif
+
+                    @if (auth()->user()?->hasRole('ssa'))
+                        <x-nav-link :href="route('ssa.planilha')" :active="request()->routeIs('ssa.planilha')" wire:navigate>
+                            {{ __('Planilha') }}
                         </x-nav-link>
                     @endif
                 </div>
@@ -98,9 +108,19 @@ new class extends Component
                 {{ __('Mesa de Trabalho') }}
             </x-responsive-nav-link>
 
+            <x-responsive-nav-link :href="route('compras.historico')" :active="request()->routeIs('compras.historico')" wire:navigate>
+                {{ __('Histórico') }}
+            </x-responsive-nav-link>
+
             @if (auth()->user()?->hasRole('solicitante'))
                 <x-responsive-nav-link :href="route('requisicoes.nova')" :active="request()->routeIs('requisicoes.nova')" wire:navigate>
                     {{ __('Nova Requisição') }}
+                </x-responsive-nav-link>
+            @endif
+
+            @if (auth()->user()?->hasRole('ssa'))
+                <x-responsive-nav-link :href="route('ssa.planilha')" :active="request()->routeIs('ssa.planilha')" wire:navigate>
+                    {{ __('Planilha') }}
                 </x-responsive-nav-link>
             @endif
         </div>

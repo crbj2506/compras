@@ -11,9 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('requisicoes', function (Blueprint $table) {
-            $table->string('item_solicitado')->nullable()->after('categoria');
-        });
+        if (! Schema::hasColumn('requisicoes', 'item_solicitado')) {
+            Schema::table('requisicoes', function (Blueprint $table) {
+                $table->string('item_solicitado')->nullable()->after('categoria');
+            });
+        }
     }
 
     /**
@@ -21,8 +23,10 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('requisicoes', function (Blueprint $table) {
-            $table->dropColumn('item_solicitado');
-        });
+        if (Schema::hasColumn('requisicoes', 'item_solicitado')) {
+            Schema::table('requisicoes', function (Blueprint $table) {
+                $table->dropColumn('item_solicitado');
+            });
+        }
     }
 };
