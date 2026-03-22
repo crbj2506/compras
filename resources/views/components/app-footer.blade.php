@@ -3,10 +3,10 @@
     $nomeUsuario = $user?->name ?? 'Visitante';
     $perfilUsuario = $user?->getRoleNames()->first() ?? 'Sem perfil';
 
-    $hashRaw = trim((string) @shell_exec('git rev-parse --short HEAD 2>NUL'));
+    $hashRaw = trim((string) @shell_exec('/usr/bin/git -C /var/www/compras -c safe.directory=/var/www/compras rev-parse --short HEAD 2>/dev/null'));
     $hash = ($hashRaw === '' || str_contains(strtolower($hashRaw), 'fatal')) ? 'Sem commit' : $hashRaw;
 
-    $dataRaw = trim((string) @shell_exec('git log -1 --format=%cd --date=format:%d/%m/%Y 2>NUL'));
+    $dataRaw = trim((string) @shell_exec('/usr/bin/git -C /var/www/compras -c safe.directory=/var/www/compras log -1 --format=%cd --date=format:%d/%m/%Y 2>/dev/null'));
     $dataVersao = ($dataRaw === '' || str_contains(strtolower($dataRaw), 'fatal')) ? '--/--/----' : $dataRaw;
 @endphp
 
