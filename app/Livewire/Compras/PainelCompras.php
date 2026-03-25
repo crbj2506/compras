@@ -77,23 +77,29 @@ class PainelCompras extends Component
         return $texto;
     }
 
-    public function executarAcaoModal(string $acao, int $requisicaoId, ?string $motivo = null): void
+    public function executarAcaoModal(string $acao, int $requisicaoId, ?string $motivo = null, ?string $destino = null): void
     {
         $motivoTratado = trim((string) $motivo);
+        $destinoTratado = trim((string) $destino);
 
         match ($acao) {
             'confirmar_entrega' => $this->confirmarEntrega($requisicaoId),
             'confirmar_recebimento' => $this->confirmarRecebimento($requisicaoId),
             'confirmar_retirada' => $this->confirmarRetirada($requisicaoId),
+            'cancelar_requisicao' => $this->cancelarRequisicaoSolicitante($requisicaoId),
+            'registrar_compra' => $this->registrarCompra($requisicaoId),
+            'salvar_edicao' => $this->salvarEdicao($requisicaoId),
             'aprovar_ssa' => $this->aprovarSsa($requisicaoId),
+            'cancelar_compra' => $this->executarCancelarCompraPorModal($requisicaoId, $motivoTratado),
             'desfazer_retirada' => $this->executarDesfazerRetiradaPorModal($requisicaoId, $motivoTratado),
             'recebimento' => $this->executarDesfazerRecebimentoPorModal($requisicaoId, $motivoTratado),
             'entrega' => $this->executarDesfazerEntregaPorModal($requisicaoId, $motivoTratado),
             'devolver_assist' => $this->executarDevolverAssistentePorModal($requisicaoId, $motivoTratado),
             'reprovar_assist' => $this->executarReprovarAssistentePorModal($requisicaoId, $motivoTratado),
             'de_acordo_assist' => $this->marcarDeAcordo($requisicaoId),
-            'devolver_ssa' => $this->executarDevolverSsaPorModal($requisicaoId, $motivoTratado),
+            'devolver_ssa' => $this->executarDevolverSsaPorModal($requisicaoId, $motivoTratado, $destinoTratado),
             'reprovar_ssa' => $this->executarReprovarSsaPorModal($requisicaoId, $motivoTratado),
+            'devolver_compra' => $this->executarDevolverCompraPorModal($requisicaoId, $motivoTratado),
             default => throw ValidationException::withMessages([
                 'status' => 'Ação do modal inválida.',
             ]),
@@ -130,16 +136,28 @@ class PainelCompras extends Component
         $this->reprovarAssistente($requisicaoId);
     }
 
-    private function executarDevolverSsaPorModal(int $requisicaoId, string $motivo): void
+    private function executarDevolverSsaPorModal(int $requisicaoId, string $motivo, string $destino): void
     {
         $this->pareceres[$requisicaoId]['ssa'] = $motivo;
-        $this->devolverSsa($requisicaoId);
+        $this->devolverSsa($requisicaoId, $destino);
     }
 
     private function executarReprovarSsaPorModal(int $requisicaoId, string $motivo): void
     {
         $this->pareceres[$requisicaoId]['ssa'] = $motivo;
         $this->reprovarSsa($requisicaoId);
+    }
+
+    private function executarDevolverCompraPorModal(int $requisicaoId, string $motivo): void
+    {
+        $this->pareceres[$requisicaoId]['compra'] = $motivo;
+        $this->devolverCompra($requisicaoId);
+    }
+
+    private function executarCancelarCompraPorModal(int $requisicaoId, string $motivo): void
+    {
+        $this->pareceres[$requisicaoId]['compra_cancelamento'] = $motivo;
+        $this->cancelarCompra($requisicaoId);
     }
 
     public function marcarDeAcordo(int $requisicaoId): void
@@ -159,6 +177,7 @@ class PainelCompras extends Component
             'assistente_validado_at' => now(),
             'devolucao_motivo' => null,
             'devolvido_por_role' => null,
+            'devolvido_para_role' => null,
             'devolvido_at' => null,
             'reprovacao_motivo' => null,
             'reprovado_por_role' => null,
@@ -218,7 +237,10 @@ class PainelCompras extends Component
 
         $motivo = $this->validarMotivoParecer($requisicaoId, 'assistente');
 
-        // Mantem as cotacoes existentes para que o orcamentista retome o ajuste com os dados ja preenchidos.
+        $cotacoesCanceladas = $requisicao->cotacoes()->count();
+        if ($cotacoesCanceladas > 0) {
+            $requisicao->cotacoes()->delete();
+        }
 
         $requisicao->update([
             'status' => RequisicaoStatus::DevolvidaAjuste,
@@ -227,6 +249,7 @@ class PainelCompras extends Component
             'ssa_aprovado_at' => null,
             'devolucao_motivo' => $motivo,
             'devolvido_por_role' => RoleName::Assistente->value,
+            'devolvido_para_role' => RoleName::Solicitante->value,
             'devolvido_at' => now(),
             'reprovacao_motivo' => null,
             'reprovado_por_role' => null,
@@ -252,7 +275,19 @@ class PainelCompras extends Component
             'assistente_devolveu',
             "Assistente devolveu para ajuste. Motivo: {$motivo}"
         );
-        session()->flash('status', "Requisicao #{$requisicao->id} devolvida para ajustes.");
+
+        if ($cotacoesCanceladas > 0) {
+            $this->registrarHistorico(
+                $requisicao,
+                'cotacoes_canceladas_assistente',
+                "Cotações canceladas automaticamente na devolução do assistente. Total removido: {$cotacoesCanceladas}."
+            );
+        }
+
+        unset($this->cotacoes[$requisicaoId]);
+        session()->flash('status', "Requisicao #{$requisicao->id} devolvida para ajustes."
+            . ($cotacoesCanceladas > 0 ? " {$cotacoesCanceladas} cotação(ões) foram canceladas." : '')
+        );
     }
 
     public function reprovarAssistente(int $requisicaoId): void
@@ -279,6 +314,7 @@ class PainelCompras extends Component
             'reprovado_at' => now(),
             'devolucao_motivo' => null,
             'devolvido_por_role' => null,
+            'devolvido_para_role' => null,
             'devolvido_at' => null,
         ]);
 
@@ -418,6 +454,7 @@ class PainelCompras extends Component
         $requisicao->update([
             'devolucao_motivo' => null,
             'devolvido_por_role' => null,
+            'devolvido_para_role' => null,
             'devolvido_at' => null,
             'reprovacao_motivo' => null,
             'reprovado_por_role' => null,
@@ -431,7 +468,7 @@ class PainelCompras extends Component
         );
     }
 
-    public function devolverSsa(int $requisicaoId): void
+    public function devolverSsa(int $requisicaoId, ?string $destino = null): void
     {
         $this->autorizarRole(RoleName::SSA);
 
@@ -444,6 +481,26 @@ class PainelCompras extends Component
             ]);
         }
 
+        $dados = [
+            'destino' => trim((string) $destino),
+        ];
+
+        Validator::make(
+            $dados,
+            [
+                'destino' => ['required', 'in:' . implode(',', [
+                    RoleName::Assistente->value,
+                    RoleName::Orcamentista->value,
+                ])],
+            ],
+            [
+                'required' => 'Selecione para quem a devolução do SSA deve ser encaminhada.',
+                'in' => 'Destino de devolução do SSA inválido.',
+            ]
+        )->validate();
+
+        $destinoValidado = $dados['destino'];
+
         // Mantem as cotacoes existentes para reaproveitar os dados no retorno ao orcamentista.
 
         $requisicao->update([
@@ -451,23 +508,21 @@ class PainelCompras extends Component
             'ssa_aprovado_at' => null,
             'devolucao_motivo' => $motivo,
             'devolvido_por_role' => RoleName::SSA->value,
+            'devolvido_para_role' => $destinoValidado,
             'devolvido_at' => now(),
             'reprovacao_motivo' => null,
             'reprovado_por_role' => null,
             'reprovado_at' => null,
         ]);
 
-        // Assistente already approved previously — only Orçamentista needs to act.
-        $orcamentistas = User::query()->role(RoleName::Orcamentista->value)->get();
-        $assistentes = User::query()->role(RoleName::Assistente->value)->get();
-        $usuarios = $orcamentistas->merge($assistentes);
+        $usuarios = User::query()->role($destinoValidado)->get();
         
         Notification::send(
             $usuarios,
             new FluxoComprasAtualizacaoNotification(
                 $requisicao,
                 'Requisição devolvida pelo SSA',
-                "A requisição #{$requisicao->id} foi devolvida para ajustes. Motivo: {$motivo}",
+                "A requisição #{$requisicao->id} foi devolvida para {$destinoValidado}. Motivo: {$motivo}",
                 'ssa-devolveu',
                 $this->prioridadeNotificacao($requisicao),
             )
@@ -477,9 +532,10 @@ class PainelCompras extends Component
         $this->registrarHistorico(
             $requisicao,
             'ssa_devolveu',
-            "SSA devolveu para ajuste. Motivo: {$motivo}"
+            "SSA devolveu para {$destinoValidado}. Motivo: {$motivo}",
+            ['destino' => $destinoValidado]
         );
-        session()->flash('status', "Requisicao #{$requisicao->id} devolvida para ajustes.");
+        session()->flash('status', "Requisição #{$requisicao->id} devolvida para {$destinoValidado}.");
     }
 
     public function reprovarSsa(int $requisicaoId): void
@@ -503,6 +559,7 @@ class PainelCompras extends Component
             'reprovado_at' => now(),
             'devolucao_motivo' => null,
             'devolvido_por_role' => null,
+            'devolvido_para_role' => null,
             'devolvido_at' => null,
         ]);
 
@@ -550,7 +607,10 @@ class PainelCompras extends Component
         }
 
         return $requisicao->status === RequisicaoStatus::DevolvidaAjuste
-            && $requisicao->devolvido_por_role === RoleName::SSA->value;
+            && (
+                $requisicao->devolvido_por_role === RoleName::SSA->value
+                || $requisicao->devolvido_para_role === RoleName::SSA->value
+            );
     }
 
     private function podeEditarDecisaoAssistente(Requisicao $requisicao): bool
@@ -573,6 +633,53 @@ class PainelCompras extends Component
                 RoleName::Assistente->value,
                 RoleName::SSA->value,
             ], true);
+    }
+
+    public function devolverCompra(int $requisicaoId): void
+    {
+        $this->autorizarRole(RoleName::Comprador);
+
+        $requisicao = Requisicao::query()->findOrFail($requisicaoId);
+        $motivo = $this->validarMotivoParecer($requisicaoId, 'compra');
+
+        if (! in_array($requisicao->status, [
+            RequisicaoStatus::AprovadoSSA,
+            RequisicaoStatus::CompraRealizada,
+        ], true)) {
+            throw ValidationException::withMessages([
+                'status' => 'A requisição não está pronta para devolução pelo comprador.',
+            ]);
+        }
+
+        $requisicao->update([
+            'status' => RequisicaoStatus::DevolvidaAjuste,
+            'devolucao_motivo' => $motivo,
+            'devolvido_por_role' => RoleName::Comprador->value,
+            'devolvido_para_role' => RoleName::SSA->value,
+            'devolvido_at' => now(),
+        ]);
+
+        $destinatarios = User::query()->role(RoleName::SSA->value)->get();
+        Notification::send(
+            $destinatarios,
+            new FluxoComprasAtualizacaoNotification(
+                $requisicao,
+                'Requisição devolvida pelo comprador',
+                "A requisição #{$requisicao->id} voltou para o SSA. Motivo: {$motivo}",
+                'comprador-devolveu',
+                $this->prioridadeNotificacao($requisicao),
+            )
+        );
+
+        unset($this->pareceres[$requisicaoId]['compra']);
+        $this->registrarHistorico(
+            $requisicao,
+            'compra_devolveu',
+            "Comprador devolveu para SSA. Motivo: {$motivo}",
+            ['destino' => RoleName::SSA->value]
+        );
+
+        session()->flash('status', "Requisição #{$requisicao->id} devolvida para o SSA.");
     }
 
     public function registrarCompra(int $requisicaoId): void
@@ -613,6 +720,28 @@ class PainelCompras extends Component
 
         $requisicao = Requisicao::query()->findOrFail($requisicaoId);
 
+        if (! in_array($requisicao->status, [
+            RequisicaoStatus::AprovadoSSA,
+            RequisicaoStatus::CompraRealizada,
+            RequisicaoStatus::DevolvidaAjuste,
+        ], true)) {
+            throw ValidationException::withMessages([
+                'status' => 'A requisição não está pronta para registro de compra.',
+            ]);
+        }
+
+        if (
+            $requisicao->status === RequisicaoStatus::DevolvidaAjuste
+            && (
+                $requisicao->devolvido_por_role !== RoleName::Comprador->value
+                || $requisicao->devolvido_para_role !== RoleName::SSA->value
+            )
+        ) {
+            throw ValidationException::withMessages([
+                'status' => 'A compra só pode ser retomada pelo comprador enquanto a devolução ao SSA ainda estiver pendente.',
+            ]);
+        }
+
         Logistica::query()->updateOrCreate(
             ['requisicao_id' => $requisicao->id],
             [
@@ -624,6 +753,10 @@ class PainelCompras extends Component
 
         $requisicao->update([
             'status' => RequisicaoStatus::CompraRealizada,
+            'devolucao_motivo' => null,
+            'devolvido_por_role' => null,
+            'devolvido_para_role' => null,
+            'devolvido_at' => null,
         ]);
 
         $this->registrarHistorico(
@@ -643,6 +776,53 @@ class PainelCompras extends Component
                 $this->prioridadeNotificacao($requisicao),
             )
         );
+    }
+
+    public function cancelarCompra(int $requisicaoId): void
+    {
+        $this->autorizarRole(RoleName::Comprador);
+
+        $requisicao = Requisicao::query()->findOrFail($requisicaoId);
+        $motivo = $this->validarMotivoParecer($requisicaoId, 'compra_cancelamento');
+
+        if ($requisicao->status !== RequisicaoStatus::CompraRealizada) {
+            throw ValidationException::withMessages([
+                'status' => 'Somente compras registradas podem ser canceladas.',
+            ]);
+        }
+
+        $requisicao->logistica()?->delete();
+
+        $requisicao->update([
+            'status' => RequisicaoStatus::AprovadoSSA,
+            'devolucao_motivo' => null,
+            'devolvido_por_role' => null,
+            'devolvido_para_role' => null,
+            'devolvido_at' => null,
+        ]);
+
+        $this->registrarHistorico(
+            $requisicao,
+            'compra_cancelada',
+            "Comprador cancelou a compra registrada. Motivo: {$motivo}"
+        );
+
+        $ssaUsers = User::query()->role(RoleName::SSA->value)->get();
+        Notification::send(
+            $ssaUsers,
+            new FluxoComprasAtualizacaoNotification(
+                $requisicao,
+                'Compra cancelada pelo comprador',
+                "A compra da requisição #{$requisicao->id} foi cancelada e voltou para análise. Motivo: {$motivo}",
+                'compra-cancelada',
+                $this->prioridadeNotificacao($requisicao),
+            )
+        );
+
+        unset($this->pareceres[$requisicaoId]['compra_cancelamento']);
+        unset($this->logisticas[$requisicaoId]);
+
+        session()->flash('status', "Compra da requisição #{$requisicao->id} cancelada com sucesso.");
     }
 
     public function confirmarRecebimento(int $requisicaoId): void
@@ -699,31 +879,65 @@ class PainelCompras extends Component
             ]);
         }
 
+        $concluidaAoEntregar = $requisicao->retirado_at !== null;
+
         $requisicao->update([
             'entregue_at' => now(),
-            'status' => RequisicaoStatus::EntreguePendenteConfirmacao,
+            'status' => $concluidaAoEntregar
+                ? RequisicaoStatus::Concluido
+                : RequisicaoStatus::EntreguePendenteConfirmacao,
         ]);
 
-        $solicitante = $requisicao->solicitante;
-        if ($solicitante) {
-            $solicitante->notify(
+        if ($concluidaAoEntregar) {
+            $destinatarios = User::query()
+                ->role([
+                    RoleName::Assistente->value,
+                    RoleName::Orcamentista->value,
+                    RoleName::SSA->value,
+                    RoleName::Comprador->value,
+                    RoleName::Almoxarifado->value,
+                ])
+                ->get();
+
+            Notification::send(
+                $destinatarios,
                 new FluxoComprasAtualizacaoNotification(
                     $requisicao,
-                    'Material entregue pelo almoxarifado',
-                    "O almoxarifado entregou o item da requisição #{$requisicao->id}. Confirme a retirada.",
-                    'almoxarifado-entregou',
+                    'Requisição concluída',
+                    "Requisição #{$requisicao->id} concluída com entrega e retirada confirmadas.",
+                    'requisicao-concluida',
                     $this->prioridadeNotificacao($requisicao),
                 )
             );
+        } else {
+            $solicitante = $requisicao->solicitante;
+            if ($solicitante) {
+                $solicitante->notify(
+                    new FluxoComprasAtualizacaoNotification(
+                        $requisicao,
+                        'Material entregue pelo almoxarifado',
+                        "O almoxarifado entregou o item da requisição #{$requisicao->id}. Confirme a retirada.",
+                        'almoxarifado-entregou',
+                        $this->prioridadeNotificacao($requisicao),
+                    )
+                );
+            }
         }
 
         $this->registrarHistorico(
             $requisicao,
             'entrega_confirmada',
-            'Almoxarifado confirmou a entrega do material ao solicitante.'
+            $concluidaAoEntregar
+                ? 'Almoxarifado confirmou a entrega. Requisição concluída pois a retirada já estava registrada.'
+                : 'Almoxarifado confirmou a entrega do material ao solicitante.'
         );
 
-        session()->flash('status', "Entrega da requisição #{$requisicao->id} confirmada. Aguardando confirmação de retirada pelo solicitante.");
+        session()->flash(
+            'status',
+            $concluidaAoEntregar
+                ? "Entrega da requisição #{$requisicao->id} confirmada. Requisição concluída."
+                : "Entrega da requisição #{$requisicao->id} confirmada. Aguardando confirmação de retirada pelo solicitante."
+        );
     }
 
     public function desfazerEntrega(int $requisicaoId): void
@@ -737,15 +951,18 @@ class PainelCompras extends Component
             return;
         }
 
-        if ($requisicao->retirado_at !== null) {
-            session()->flash('status', 'Não é possível desfazer a entrega após o solicitante confirmar a retirada.');
+        if ($requisicao->entregue_at->lt(now()->subDay())) {
+            session()->flash('status', 'O prazo de 24h para desfazer a entrega já expirou.');
             return;
         }
 
         $this->validarMotivoDesfazimento($requisicaoId, 'almoxarifado_entrega');
 
+        $haviaRetirada = $requisicao->retirado_at !== null;
+
         $requisicao->update([
             'entregue_at' => null,
+            'retirado_at' => $haviaRetirada ? null : $requisicao->retirado_at,
             'status' => RequisicaoStatus::DisponivelAlmoxarifado,
         ]);
 
@@ -753,9 +970,16 @@ class PainelCompras extends Component
         $this->registrarHistorico(
             $requisicao,
             'almoxarifado_desfez_entrega',
-            'Almoxarifado desfez a confirmação de entrega.'
+            $haviaRetirada
+                ? 'Almoxarifado desfez a entrega dentro de 24h e a confirmação de retirada foi revertida.'
+                : 'Almoxarifado desfez a confirmação de entrega.'
         );
-        session()->flash('status', "Entrega da requisição #{$requisicaoId} desfeita.");
+        session()->flash(
+            'status',
+            $haviaRetirada
+                ? "Entrega da requisição #{$requisicaoId} desfeita. A confirmação de retirada também foi revertida."
+                : "Entrega da requisição #{$requisicaoId} desfeita."
+        );
     }
 
     public function confirmarRetirada(int $requisicaoId): void
@@ -768,6 +992,12 @@ class PainelCompras extends Component
             abort(403);
         }
 
+        if ($requisicao->retirado_at !== null) {
+            throw ValidationException::withMessages([
+                'status' => 'A retirada já foi confirmada para esta requisição.',
+            ]);
+        }
+
         if (! in_array($requisicao->status, [
             RequisicaoStatus::EntreguePendenteConfirmacao,
             RequisicaoStatus::DisponivelAlmoxarifado,
@@ -777,40 +1007,52 @@ class PainelCompras extends Component
             ]);
         }
 
+        $concluidaNaRetirada = $requisicao->entregue_at !== null;
+
         $requisicao->update([
-            'status' => RequisicaoStatus::Concluido,
-            'entregue_at' => $requisicao->entregue_at ?? now(),
+            'status' => $concluidaNaRetirada
+                ? RequisicaoStatus::Concluido
+                : RequisicaoStatus::DisponivelAlmoxarifado,
             'retirado_at' => now(),
         ]);
 
-        $destinatarios = User::query()
-            ->role([
-                RoleName::Assistente->value,
-                RoleName::Orcamentista->value,
-                RoleName::SSA->value,
-                RoleName::Comprador->value,
-                RoleName::Almoxarifado->value,
-            ])
-            ->get();
+        if ($concluidaNaRetirada) {
+            $destinatarios = User::query()
+                ->role([
+                    RoleName::Assistente->value,
+                    RoleName::Orcamentista->value,
+                    RoleName::SSA->value,
+                    RoleName::Comprador->value,
+                    RoleName::Almoxarifado->value,
+                ])
+                ->get();
 
-        Notification::send(
-            $destinatarios,
-            new FluxoComprasAtualizacaoNotification(
-                $requisicao,
-                'Requisição concluída',
-                "O solicitante confirmou a retirada da requisição #{$requisicao->id}.",
-                'requisicao-concluida',
-                $this->prioridadeNotificacao($requisicao),
-            )
-        );
+            Notification::send(
+                $destinatarios,
+                new FluxoComprasAtualizacaoNotification(
+                    $requisicao,
+                    'Requisição concluída',
+                    "O solicitante confirmou a retirada da requisição #{$requisicao->id}.",
+                    'requisicao-concluida',
+                    $this->prioridadeNotificacao($requisicao),
+                )
+            );
+        }
 
         $this->registrarHistorico(
             $requisicao,
             'retirada_confirmada',
-            'Solicitante confirmou a retirada do material.'
+            $concluidaNaRetirada
+                ? 'Solicitante confirmou a retirada do material e a requisição foi concluída.'
+                : 'Solicitante confirmou a retirada. Falta confirmação de entrega pelo almoxarifado para concluir.'
         );
 
-        session()->flash('status', "Retirada da requisição #{$requisicao->id} confirmada.");
+        session()->flash(
+            'status',
+            $concluidaNaRetirada
+                ? "Retirada da requisição #{$requisicao->id} confirmada. Requisição concluída."
+                : "Retirada da requisição #{$requisicao->id} confirmada. Aguardando o almoxarifado informar a entrega para concluir."
+        );
     }
 
     public function marcarNotificacoesComoLidas(): void
@@ -855,6 +1097,7 @@ class PainelCompras extends Component
             $requisicao->update([
                 'devolucao_motivo' => null,
                 'devolvido_por_role' => null,
+                'devolvido_para_role' => null,
                 'devolvido_at' => null,
                 'reprovacao_motivo' => null,
                 'reprovado_por_role' => null,
@@ -1084,6 +1327,7 @@ class PainelCompras extends Component
                 : $requisicao->status,
             'devolucao_motivo' => null,
             'devolvido_por_role' => null,
+            'devolvido_para_role' => null,
             'devolvido_at' => null,
         ]);
 
@@ -1094,6 +1338,33 @@ class PainelCompras extends Component
             'Solicitante atualizou os dados da requisição.'
         );
         session()->flash('status', "Requisicao #{$requisicaoId} atualizada com sucesso.");
+    }
+
+    public function cancelarRequisicaoSolicitante(int $requisicaoId): void
+    {
+        $this->autorizarRole(RoleName::Solicitante);
+
+        $requisicao = Requisicao::query()->findOrFail($requisicaoId);
+
+        if ($requisicao->user_id !== Auth::id()) {
+            abort(403);
+        }
+
+        $statusPermitido = in_array($requisicao->status, [
+            RequisicaoStatus::NovaSolicitacao,
+            RequisicaoStatus::EmProcessamento,
+        ], true);
+
+        if (! $statusPermitido || $requisicao->assistente_de_acordo) {
+            throw ValidationException::withMessages([
+                'status' => 'A requisição só pode ser cancelada até o De Acordo do assistente.',
+            ]);
+        }
+
+        $requisicaoNumero = $requisicao->id;
+        $requisicao->delete();
+
+        session()->flash('status', "Requisição #{$requisicaoNumero} cancelada com sucesso.");
     }
 
     // ---------- Desfazer ações (janela de correção aberta) ----------
@@ -1201,20 +1472,22 @@ class PainelCompras extends Component
             abort(403);
         }
 
-        if ($requisicao->status !== RequisicaoStatus::Concluido) {
+        if ($requisicao->retirado_at === null) {
             session()->flash('status', 'Não é possível desfazer a retirada nesta etapa.');
             return;
         }
 
-        if (! $requisicao->retirado_at || $requisicao->retirado_at->lt(now()->subDay())) {
-            session()->flash('status', 'O prazo de 24h para desfazer a retirada já expirou.');
+        if ($requisicao->retirado_at->lt(now()->subDay())) {
+            session()->flash('status', 'O prazo de 24h para desfazer a confirmação de recebimento já expirou.');
             return;
         }
 
         $motivo = $this->validarMotivoDesfazimento($requisicaoId, 'solicitante');
 
         $requisicao->update([
-            'status' => RequisicaoStatus::DisponivelAlmoxarifado,
+            'status' => $requisicao->entregue_at !== null
+                ? RequisicaoStatus::EntreguePendenteConfirmacao
+                : RequisicaoStatus::DisponivelAlmoxarifado,
             'retirado_at' => null,
         ]);
 
@@ -1232,8 +1505,8 @@ class PainelCompras extends Component
             $destinatarios,
             new FluxoComprasAtualizacaoNotification(
                 $requisicao,
-                'Retirada desfeita pelo solicitante',
-                "O solicitante desfez a retirada da requisição #{$requisicao->id}. Motivo: {$motivo}",
+                'Confirmação de recebimento desfeita pelo solicitante',
+                "O solicitante desfez a confirmação de recebimento da requisição #{$requisicao->id}. Motivo: {$motivo}",
                 'retirada-desfeita',
                 $this->prioridadeNotificacao($requisicao),
             )
@@ -1242,10 +1515,15 @@ class PainelCompras extends Component
         unset($this->desfazimentos[$requisicaoId]['solicitante']);
         $this->registrarHistorico(
             $requisicao,
-            'solicitante_desfez_retirada',
-            "Solicitante desfez a retirada. Motivo: {$motivo}"
+            'solicitante_desfez_confirmacao_recebimento',
+            "Solicitante desfez a confirmação de recebimento. Motivo: {$motivo}"
         );
-        session()->flash('status', "Retirada da requisição #{$requisicaoId} desfeita. O item voltou para disponível no almoxarifado.");
+        session()->flash(
+            'status',
+            $requisicao->entregue_at !== null
+                ? "Confirmação de recebimento da requisição #{$requisicaoId} desfeita. A requisição voltou para aguardando sua confirmação."
+                : "Retirada da requisição #{$requisicaoId} desfeita. O item voltou para disponível no almoxarifado."
+        );
     }
 
     // ---------- Editar cotação (Orçamentista) ----------
@@ -1392,7 +1670,6 @@ class PainelCompras extends Component
     {
         $roleAtual = $this->roleAtual();
         $limiteRevisaoSsa = now()->subDay();
-        $limiteDesfazerRetirada = now()->subDay();
 
         $user = Auth::user();
         $ehAdmin = $user instanceof User && $this->isAdmin($user);
@@ -1416,19 +1693,36 @@ class PainelCompras extends Component
                 // Fila ativa — apenas o que precisa de ação imediata
                 RoleName::Solicitante => $query->where('user_id', Auth::id())
                     ->where(function ($q): void {
-                        $q->where('status', RequisicaoStatus::DisponivelAlmoxarifado)
+                        $q->where(function ($sub): void {
+                            $sub
+                                ->where('status', RequisicaoStatus::DisponivelAlmoxarifado)
+                                ->whereNull('retirado_at');
+                        })
+                            ->orWhere('status', RequisicaoStatus::EntreguePendenteConfirmacao)
                             ->orWhere(function ($sub): void {
                                 $sub
                                     ->where('status', RequisicaoStatus::DevolvidaAjuste)
                                     ->where('devolvido_por_role', RoleName::Assistente->value);
-                            });
+                            })
+                            ;
                     }),
-                RoleName::Assistente => $query
-                    ->whereIn('status', [
-                        RequisicaoStatus::NovaSolicitacao,
-                        RequisicaoStatus::EmProcessamento,
-                    ])
-                    ->where('assistente_de_acordo', false),
+                RoleName::Assistente => $query->where(function ($sub): void {
+                    $sub
+                        ->where(function ($inner): void {
+                            $inner
+                                ->whereIn('status', [
+                                    RequisicaoStatus::NovaSolicitacao,
+                                    RequisicaoStatus::EmProcessamento,
+                                ])
+                                ->where('assistente_de_acordo', false);
+                        })
+                        ->orWhere(function ($inner): void {
+                            $inner
+                                ->where('status', RequisicaoStatus::DevolvidaAjuste)
+                                ->where('devolvido_por_role', RoleName::SSA->value)
+                                ->where('devolvido_para_role', RoleName::Assistente->value);
+                        });
+                }),
                 RoleName::Orcamentista => $query->where(function ($sub): void {
                     $sub
                         ->where(function ($inner): void {
@@ -1436,17 +1730,26 @@ class PainelCompras extends Component
                                 ->whereIn('status', [
                                     RequisicaoStatus::NovaSolicitacao,
                                     RequisicaoStatus::EmProcessamento,
-                                    RequisicaoStatus::DevolvidaAjuste,
                                 ])
                                 ->doesntHave('cotacoes');
                         })
                         ->orWhere(function ($inner): void {
                             $inner
                                 ->where('status', RequisicaoStatus::DevolvidaAjuste)
-                                ->where('devolvido_por_role', RoleName::SSA->value);
+                            ->where('devolvido_por_role', RoleName::SSA->value)
+                            ->where('devolvido_para_role', RoleName::Orcamentista->value);
+                        })
+                        ;
+                }),
+                RoleName::SSA => $query->where(function ($sub): void {
+                    $sub->where('status', RequisicaoStatus::ValidadoCotado)
+                        ->orWhere(function ($inner): void {
+                            $inner
+                                ->where('status', RequisicaoStatus::DevolvidaAjuste)
+                                ->where('devolvido_por_role', RoleName::Comprador->value)
+                                ->where('devolvido_para_role', RoleName::SSA->value);
                         });
                 }),
-                RoleName::SSA => $query->where('status', RequisicaoStatus::ValidadoCotado),
                 RoleName::Comprador => $query->where('status', RequisicaoStatus::AprovadoSSA),
                 RoleName::Almoxarifado => $query->whereIn('status', [
                     RequisicaoStatus::CompraRealizada,
@@ -1458,7 +1761,7 @@ class PainelCompras extends Component
             match ($roleAtual) {
                 RoleName::Solicitante => $revisaoQuery
                     ->where('user_id', Auth::id())
-                    ->where(function ($query) use ($limiteDesfazerRetirada): void {
+                    ->where(function ($query): void {
                         $query
                             ->where(function ($sub): void {
                                 $sub
@@ -1466,13 +1769,21 @@ class PainelCompras extends Component
                                         RequisicaoStatus::NovaSolicitacao,
                                         RequisicaoStatus::EmProcessamento,
                                     ])
-                                    ->where('assistente_de_acordo', false);
+                                    ->where('assistente_de_acordo', false)
+                                    ->doesntHave('cotacoes');
                             })
-                            ->orWhere(function ($sub) use ($limiteDesfazerRetirada): void {
+                            ->orWhere(function ($sub): void {
+                                $sub
+                                    ->where('status', RequisicaoStatus::DisponivelAlmoxarifado)
+                                    ->whereNotNull('retirado_at')
+                                    ->whereNull('entregue_at');
+                            })
+                            ->orWhere(function ($sub): void {
                                 $sub
                                     ->where('status', RequisicaoStatus::Concluido)
                                     ->whereNotNull('retirado_at')
-                                    ->where('retirado_at', '>=', $limiteDesfazerRetirada);
+                                    ->whereNotNull('entregue_at')
+                                    ->where('retirado_at', '>=', now()->subDay());
                             });
                     }),
                 RoleName::Assistente => $revisaoQuery
@@ -1490,7 +1801,6 @@ class PainelCompras extends Component
                                 $sub
                                     ->whereIn('devolvido_por_role', [
                                         RoleName::Assistente->value,
-                                        RoleName::SSA->value,
                                     ])
                                     ->where('status', RequisicaoStatus::DevolvidaAjuste);
                             })
@@ -1503,13 +1813,30 @@ class PainelCompras extends Component
                             });
                     }),
                 RoleName::Orcamentista => $revisaoQuery
-                    ->whereIn('status', [
-                        RequisicaoStatus::NovaSolicitacao,
-                        RequisicaoStatus::EmProcessamento,
-                        RequisicaoStatus::DevolvidaAjuste,
-                        RequisicaoStatus::ValidadoCotado,
-                    ])
-                    ->has('cotacoes'),
+                    ->where(function ($query): void {
+                        $query
+                            ->where(function ($sub): void {
+                                $sub
+                                    ->where(function ($inner): void {
+                                        $inner
+                                            ->whereIn('status', [
+                                                RequisicaoStatus::NovaSolicitacao,
+                                                RequisicaoStatus::EmProcessamento,
+                                            ])
+                                            ->where('assistente_de_acordo', false);
+                                    })
+                                    ->orWhere('status', RequisicaoStatus::ValidadoCotado);
+                            })
+                            ->has('cotacoes')
+                            ->orWhere(function ($sub): void {
+                                $sub
+                                    ->where('status', RequisicaoStatus::DevolvidaAjuste)
+                                    ->where('devolvido_por_role', RoleName::SSA->value)
+                                    ->where('devolvido_para_role', RoleName::Orcamentista->value)
+                                    ->has('cotacoes');
+                            })
+                            ;
+                    }),
                 RoleName::SSA => $revisaoQuery
                     ->where(function ($query) use ($limiteRevisaoSsa): void {
                         $query
@@ -1523,98 +1850,52 @@ class PainelCompras extends Component
                             })
                             ->orWhere(function ($sub): void {
                                 $sub
+                                    ->where('status', RequisicaoStatus::DevolvidaAjuste)
                                     ->where('devolvido_por_role', RoleName::SSA->value)
-                                    ->where('status', RequisicaoStatus::DevolvidaAjuste);
+                                    ->whereIn('devolvido_para_role', [
+                                        RoleName::Assistente->value,
+                                        RoleName::Orcamentista->value,
+                                    ]);
                             });
                     }),
                 RoleName::Comprador => $revisaoQuery
-                    ->where('status', RequisicaoStatus::CompraRealizada),
+                    ->where(function ($query): void {
+                        $query
+                            ->where('status', RequisicaoStatus::CompraRealizada)
+                            ->orWhere(function ($sub): void {
+                                $sub
+                                    ->where('status', RequisicaoStatus::DevolvidaAjuste)
+                                    ->where('devolvido_por_role', RoleName::Comprador->value)
+                                    ->where('devolvido_para_role', RoleName::SSA->value);
+                            });
+                    }),
                 // Almoxarifado: pode revisar só requisições já entregues
                 RoleName::Almoxarifado => $revisaoQuery
-                    ->where('status', RequisicaoStatus::EntreguePendenteConfirmacao),
+                    ->where(function ($query): void {
+                        $query
+                            ->where('status', RequisicaoStatus::EntreguePendenteConfirmacao)
+                            ->orWhere(function ($sub): void {
+                                $sub
+                                    ->where('status', RequisicaoStatus::Concluido)
+                                    ->whereNotNull('entregue_at')
+                                    ->where('entregue_at', '>=', now()->subDay());
+                            });
+                    }),
             };
 
             // Histórico — não tem mais ação nem revisão possível
             match ($roleAtual) {
-                RoleName::Solicitante => $historicoQuery
-                    ->where('user_id', Auth::id())
-                    ->where(function ($query): void {
-                        $query
-                            ->whereIn('status', [
-                                RequisicaoStatus::ValidadoCotado,
-                                RequisicaoStatus::AprovadoSSA,
-                                RequisicaoStatus::CompraRealizada,
-                                RequisicaoStatus::Reprovada,
-                                RequisicaoStatus::Concluido,
-                            ])
-                            ->orWhere(function ($sub): void {
-                                $sub
-                                    ->whereIn('status', [
-                                        RequisicaoStatus::NovaSolicitacao,
-                                        RequisicaoStatus::EmProcessamento,
-                                    ])
-                                    ->where(function ($filtro): void {
-                                        $filtro
-                                            ->where('assistente_de_acordo', true)
-                                            ->orWhereHas('cotacoes');
-                                    });
-                            });
-                    }),
-                RoleName::Assistente => $historicoQuery->where(function ($query): void {
-                    $query
-                        ->where(function ($sub): void {
-                            $sub
-                                ->where('assistente_de_acordo', true)
-                                ->whereNotIn('status', [
-                                    RequisicaoStatus::EmProcessamento,
-                                    RequisicaoStatus::ValidadoCotado,
-                                ]);
-                        })
-                        ->orWhere(function ($sub): void {
-                            $sub
-                                ->where('devolvido_por_role', RoleName::Assistente->value)
-                                ->where('status', '!=', RequisicaoStatus::DevolvidaAjuste);
-                        })
-                        ->orWhere('reprovado_por_role', RoleName::Assistente->value);
-                }),
+                RoleName::Solicitante => $historicoQuery->where('user_id', Auth::id()),
+                RoleName::Assistente => $historicoQuery
+                    ->whereHas('historicos', fn ($h) => $h->where('role', RoleName::Assistente->value)),
                 RoleName::Orcamentista => $historicoQuery
-                    ->has('cotacoes')
-                    ->whereNotIn('status', [
-                        RequisicaoStatus::NovaSolicitacao,
-                        RequisicaoStatus::EmProcessamento,
-                        RequisicaoStatus::DevolvidaAjuste,
-                        RequisicaoStatus::ValidadoCotado,
-                    ]),
-                RoleName::SSA => $historicoQuery->where(function ($query) use ($limiteRevisaoSsa): void {
-                    $query
-                        ->whereIn('status', [
-                            RequisicaoStatus::CompraRealizada,
-                            RequisicaoStatus::DisponivelAlmoxarifado,
-                            RequisicaoStatus::Concluido,
-                        ])
-                        ->orWhere(function ($sub) use ($limiteRevisaoSsa): void {
-                            $sub
-                                ->where('status', RequisicaoStatus::Reprovada)
-                                ->where(function ($filtro) use ($limiteRevisaoSsa): void {
-                                    $filtro
-                                        ->whereNull('reprovado_por_role')
-                                        ->orWhere('reprovado_por_role', '!=', RoleName::SSA->value)
-                                        ->orWhere('reprovado_at', '<', $limiteRevisaoSsa);
-                                });
-                        })
-                        ->orWhere(function ($sub): void {
-                            $sub
-                                ->where('devolvido_por_role', RoleName::SSA->value)
-                                ->where('status', '!=', RequisicaoStatus::DevolvidaAjuste);
-                        });
-                }),
-                RoleName::Comprador => $historicoQuery->whereIn('status', [
-                    RequisicaoStatus::DisponivelAlmoxarifado,
-                    RequisicaoStatus::Concluido,
-                ]),
-                RoleName::Almoxarifado => $historicoQuery->whereIn('status', [
-                    RequisicaoStatus::Concluido,
-                ]),
+                    ->whereHas('historicos', fn ($h) => $h->where('role', RoleName::Orcamentista->value)),
+                RoleName::SSA => $historicoQuery
+                    ->whereHas('historicos', fn ($h) => $h->where('role', RoleName::SSA->value)),
+                RoleName::Comprador => $historicoQuery
+                    ->whereHas('historicos', fn ($h) => $h->where('role', RoleName::Comprador->value)),
+                RoleName::Almoxarifado => $historicoQuery
+                    ->whereHas('historicos', fn ($h) => $h->where('role', RoleName::Almoxarifado->value)),
             };
         } else {
             $revisaoQuery->whereRaw('0 = 1');

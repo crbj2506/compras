@@ -38,6 +38,7 @@ class Requisicao extends Model
         'ssa_aprovado_at',
         'devolucao_motivo',
         'devolvido_por_role',
+        'devolvido_para_role',
         'devolvido_at',
         'reprovacao_motivo',
         'reprovado_por_role',

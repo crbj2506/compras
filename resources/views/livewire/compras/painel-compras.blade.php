@@ -2,33 +2,95 @@
     class="space-y-4 px-4 py-6"
     x-data="{
         revisaoAberta: false,
+        cardAbertoId: @js((function () use ($requisicoes) {
+            $prioridadeUrgencia = [
+                'emergencial' => 0,
+                'alta' => 1,
+                'media' => 2,
+                'baixa' => 3,
+            ];
+
+            $ordenadas = $requisicoes->sort(function ($a, $b) use ($prioridadeUrgencia) {
+                $prioridadeA = $prioridadeUrgencia[$a->urgencia->value] ?? 99;
+                $prioridadeB = $prioridadeUrgencia[$b->urgencia->value] ?? 99;
+
+                if ($prioridadeA !== $prioridadeB) {
+                    return $prioridadeA <=> $prioridadeB;
+                }
+
+                $timestampA = $a->created_at?->timestamp ?? PHP_INT_MAX;
+                $timestampB = $b->created_at?->timestamp ?? PHP_INT_MAX;
+                if ($timestampA !== $timestampB) {
+                    return $timestampA <=> $timestampB;
+                }
+
+                return $a->id <=> $b->id;
+            })->values();
+
+            return $ordenadas->first()?->id;
+        })()),
         modalDesfazer: false,
         modalTipo: '',
         modalReqId: null,
+        modalCotacaoId: null,
         modalMotivo: '',
-        abrirModal(tipo, reqId) {
+        modalDestino: '',
+        abrirModal(tipo, reqId, cotacaoId = null) {
             this.modalTipo = tipo;
             this.modalReqId = reqId;
+            this.modalCotacaoId = cotacaoId;
             this.modalMotivo = '';
+            this.modalDestino = '';
             this.modalDesfazer = true;
             this.$nextTick(() => {
                 this.$refs.motivoInput?.focus();
             });
         },
         confirmarModal() {
-            const acoesComMotivo = ['devolver_assist', 'reprovar_assist', 'devolver_ssa', 'reprovar_ssa', 'recebimento', 'entrega', 'desfazer_retirada'];
+            const acoesComMotivo = ['devolver_assist', 'reprovar_assist', 'devolver_ssa', 'reprovar_ssa', 'devolver_compra', 'cancelar_compra', 'recebimento', 'entrega', 'desfazer_retirada'];
             if (acoesComMotivo.includes(this.modalTipo) && !this.modalMotivo.trim()) {
                 return;
             }
 
-            $wire.call('executarAcaoModal', this.modalTipo, this.modalReqId, this.modalMotivo)
+            if (this.modalTipo === 'salvar_cotacao_edicao') {
+                $wire.call('salvarEdicaoCotacao', this.modalCotacaoId, this.modalReqId)
+                    .then(() => {
+                        this.modalDesfazer = false;
+                        this.modalMotivo = '';
+                        this.modalDestino = '';
+                        this.modalCotacaoId = null;
+                    });
+
+                return;
+            }
+
+            $wire.call('executarAcaoModal', this.modalTipo, this.modalReqId, this.modalMotivo, this.modalDestino)
                 .then(() => {
                     this.modalDesfazer = false;
                     this.modalMotivo = '';
+                    this.modalDestino = '';
+                    this.modalCotacaoId = null;
                 });
         },
         cancelarModal() {
             this.modalDesfazer = false;
+            this.modalDestino = '';
+            this.modalCotacaoId = null;
+        },
+        alternarCard(reqId) {
+            this.cardAbertoId = this.cardAbertoId === reqId ? null : reqId;
+        },
+        cardEstaAberto(reqId) {
+            return this.cardAbertoId === reqId;
+        },
+        acaoSemMotivo() {
+            return ['de_acordo_assist', 'confirmar_entrega', 'confirmar_recebimento', 'confirmar_retirada', 'cancelar_requisicao', 'registrar_compra', 'aprovar_ssa', 'salvar_edicao', 'salvar_cotacao_edicao'].includes(this.modalTipo);
+        },
+        requerMotivo() {
+            return ['devolver_assist', 'reprovar_assist', 'devolver_ssa', 'reprovar_ssa', 'devolver_compra', 'cancelar_compra', 'recebimento', 'entrega', 'desfazer_retirada'].includes(this.modalTipo);
+        },
+        requerDestino() {
+            return this.modalTipo === 'devolver_ssa';
         },
         classesBotaoConfirmar() {
             if (this.modalTipo === 'de_acordo_assist') {
@@ -51,11 +113,31 @@
                 return 'border border-emerald-500 bg-emerald-100 text-emerald-950 hover:bg-emerald-600 hover:text-white focus:ring-emerald-700';
             }
 
+            if (this.modalTipo === 'cancelar_requisicao') {
+                return '!border-red-500 !bg-red-300 !text-red-950 hover:!bg-red-400 focus:ring-red-700';
+            }
+
+            if (this.modalTipo === 'registrar_compra') {
+                return 'border border-indigo-700 bg-indigo-700 text-white hover:bg-indigo-800 focus:ring-indigo-700';
+            }
+
+            if (this.modalTipo === 'salvar_edicao') {
+                return 'border border-amber-500 bg-amber-200 text-amber-950 hover:bg-amber-300 focus:ring-amber-700';
+            }
+
+            if (this.modalTipo === 'salvar_cotacao_edicao') {
+                return 'border border-sky-700 bg-sky-700 text-white hover:bg-sky-800 focus:ring-sky-700';
+            }
+
             if (this.modalTipo === 'reprovar_assist' || this.modalTipo === 'reprovar_ssa' || this.modalTipo === 'entrega') {
                 return '!border-red-500 !bg-red-300 !text-red-950 hover:!bg-red-400 focus:ring-red-700';
             }
 
-            if (this.modalTipo === 'devolver_assist' || this.modalTipo === 'devolver_ssa') {
+            if (this.modalTipo === 'cancelar_compra') {
+                return '!border-red-500 !bg-red-300 !text-red-950 hover:!bg-red-400 focus:ring-red-700';
+            }
+
+            if (this.modalTipo === 'devolver_assist' || this.modalTipo === 'devolver_ssa' || this.modalTipo === 'devolver_compra') {
                 return 'border border-orange-400 bg-orange-100 text-orange-950 hover:bg-orange-200 focus:ring-orange-700';
             }
 
@@ -65,8 +147,16 @@
 
             return 'border border-slate-600 bg-slate-700 text-white hover:bg-slate-800 focus:ring-slate-900';
         },
+        chaveRevisao() {
+            return 'painel-compras:revisao-aberta:' + @js((string) auth()->id()) + ':' + @js($roleAtual->value);
+        },
         init() {
-            this.revisaoAberta = false;
+            const chave = this.chaveRevisao();
+            const salvo = localStorage.getItem(chave);
+            this.revisaoAberta = salvo === '1';
+            this.$watch('revisaoAberta', (valor) => {
+                localStorage.setItem(chave, valor ? '1' : '0');
+            });
         },
     }"
     @if ($roleAtual->value !== 'solicitante') wire:poll.12s @endif
@@ -161,9 +251,35 @@
             </section>
         @endif
 
+        @php
+            $prioridadeUrgencia = [
+                'emergencial' => 0,
+                'alta' => 1,
+                'media' => 2,
+                'baixa' => 3,
+            ];
+
+            $requisicoesOrdenadasAcao = $requisicoes->sort(function ($a, $b) use ($prioridadeUrgencia) {
+                $prioridadeA = $prioridadeUrgencia[$a->urgencia->value] ?? 99;
+                $prioridadeB = $prioridadeUrgencia[$b->urgencia->value] ?? 99;
+
+                if ($prioridadeA !== $prioridadeB) {
+                    return $prioridadeA <=> $prioridadeB;
+                }
+
+                $timestampA = $a->created_at?->timestamp ?? PHP_INT_MAX;
+                $timestampB = $b->created_at?->timestamp ?? PHP_INT_MAX;
+                if ($timestampA !== $timestampB) {
+                    return $timestampA <=> $timestampB;
+                }
+
+                return $a->id <=> $b->id;
+            })->values();
+        @endphp
+
         <section class="space-y-3">
             <h2 class="text-sm font-semibold text-gray-700">Ação imediata ({{ $requisicoes->count() }})</h2>
-        @forelse ($requisicoes as $requisicao)
+        @forelse ($requisicoesOrdenadasAcao as $requisicao)
             @php
                 $urgenciaClass = match($requisicao->urgencia->value) {
                     'baixa' => 'bg-slate-100 text-slate-700',
@@ -176,22 +292,29 @@
                 $statusExibicao = $roleAtual->value === 'solicitante'
                     && $requisicao->status->value === 'disponivel_almoxarifado'
                     && ! $requisicao->entregue_at
+                    && ! $requisicao->retirado_at
                     ? 'Aguardando sua confirmação de retirada'
                     : $requisicao->status->label();
             @endphp
-            <article class="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <p class="text-sm font-semibold text-gray-900">#{{ $requisicao->id }} - {{ $requisicao->item_exibicao }}</p>
-                        <p class="text-xs text-gray-500">Equipe {{ $requisicao->equipe }} | Solicitante {{ $requisicao->solicitante?->name }}</p>
-                        <p class="text-xs text-gray-500">Status: {{ $statusExibicao }}</p>
+            <article class="rounded-2xl bg-white shadow-sm">
+                <button type="button" @click="alternarCard({{ $requisicao->id }})" class="w-full p-4 text-left">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <p class="text-sm font-semibold text-gray-900">#{{ $requisicao->id }} - {{ $requisicao->item_exibicao }}</p>
+                            <p class="text-xs text-gray-500">Equipe {{ $requisicao->equipe }} | Solicitante {{ $requisicao->solicitante?->name }}</p>
+                            <p class="text-xs text-gray-500">Status: {{ $statusExibicao }}</p>
+                        </div>
+                        <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $urgenciaClass }}">{{ $requisicao->urgencia->label() }}</span>
                     </div>
-                    <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $urgenciaClass }}">{{ $requisicao->urgencia->label() }}</span>
-                </div>
+                    <div class="mt-2 flex justify-end">
+                        <span class="text-[11px] font-medium text-gray-500" x-show="!cardEstaAberto({{ $requisicao->id }})">Clique para abrir e revisar ação</span>
+                    </div>
+                </button>
 
+                <div x-show="cardEstaAberto({{ $requisicao->id }})" class="space-y-3 border-t border-gray-100 px-4 pb-4">
                 <p class="text-sm text-gray-700">{{ $requisicao->especificacao }}</p>
 
-                @if ($requisicao->status->value === 'devolvida_ajuste')
+                @if ($requisicao->status->value === 'devolvida_ajuste' && $roleAtual->value !== 'orcamentista')
                     <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                         <p class="font-semibold">Requisição devolvida por {{ strtoupper((string) $requisicao->devolvido_por_role) }}</p>
                         <p class="mt-1">Essa requisição voltou para ajuste e requer nova ação.</p>
@@ -239,10 +362,37 @@
                     </div>
                 @endif
 
+                @if ($roleAtual->value === 'orcamentista' && ($requisicao->devolvido_at || $requisicao->reprovado_at))
+                    @php
+                        $ultimoAjusteEhDevolucao = $requisicao->devolvido_at
+                            && (! $requisicao->reprovado_at || $requisicao->devolvido_at->gte($requisicao->reprovado_at));
+                    @endphp
+                    <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                        @if ($ultimoAjusteEhDevolucao)
+                            <p class="font-semibold">Último ajuste: devolução para ajustes</p>
+                            <p class="mt-1">Realizado por {{ strtoupper((string) $requisicao->devolvido_por_role) }} em {{ $requisicao->devolvido_at?->format('d/m/Y H:i') }}</p>
+                            <p class="mt-2"><span class="font-semibold">Motivo:</span> {{ $requisicao->devolucao_motivo ?: 'Motivo não informado.' }}</p>
+                        @else
+                            <p class="font-semibold">Último ajuste: reprovação</p>
+                            <p class="mt-1">Realizado por {{ strtoupper((string) $requisicao->reprovado_por_role) }} em {{ $requisicao->reprovado_at?->format('d/m/Y H:i') }}</p>
+                            <p class="mt-2"><span class="font-semibold">Motivo:</span> {{ $requisicao->reprovacao_motivo ?: 'Motivo não informado.' }}</p>
+                        @endif
+                    </div>
+                @endif
+
                 @if (
                     $roleAtual->value === 'assistente'
-                    && in_array($requisicao->status->value, ['nova_solicitacao', 'em_processamento'], true)
-                    && ! $requisicao->assistente_de_acordo
+                    && (
+                        (
+                            in_array($requisicao->status->value, ['nova_solicitacao', 'em_processamento'], true)
+                            && ! $requisicao->assistente_de_acordo
+                        )
+                        || (
+                            $requisicao->status->value === 'devolvida_ajuste'
+                            && $requisicao->devolvido_por_role === 'ssa'
+                            && $requisicao->devolvido_para_role === 'assistente'
+                        )
+                    )
                 )
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <button @click="abrirModal('de_acordo_assist', {{ $requisicao->id }})" class="w-full rounded-xl border !border-emerald-500 !bg-emerald-300 py-2 text-sm font-semibold !text-emerald-950 shadow-sm transition hover:!bg-emerald-400">Dar De Acordo</button>
@@ -279,7 +429,7 @@
                                             </div>
                                         </div>
                                         <div class="flex gap-2">
-                                            <button wire:click="salvarEdicaoCotacao({{ $cotacao->id }}, {{ $requisicao->id }})" class="flex-1 rounded-xl border border-sky-700 bg-sky-700 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-sky-800">Salvar</button>
+                                            <button @click="abrirModal('salvar_cotacao_edicao', {{ $requisicao->id }}, {{ $cotacao->id }})" class="flex-1 rounded-xl border border-sky-700 bg-sky-700 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-sky-800">Salvar</button>
                                             <button wire:click="cancelarEdicaoCotacao({{ $cotacao->id }})" class="rounded-xl border border-gray-400 bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
                                         </div>
                                     </div>
@@ -445,9 +595,14 @@
                             @error('logisticas.'.$requisicao->id.'.palavra_chave') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                         </div>
                     </div>
-                    <button wire:click="registrarCompra({{ $requisicao->id }})" class="w-full rounded-xl border border-indigo-700 bg-indigo-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800">
-                        {{ $requisicao->status->value === 'compra_realizada' ? 'Atualizar Compra' : 'Registrar Compra' }}
-                    </button>
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <button @click="abrirModal('registrar_compra', {{ $requisicao->id }})" class="w-full rounded-xl border border-indigo-700 bg-indigo-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800">
+                            {{ $requisicao->status->value === 'compra_realizada' ? 'Atualizar Compra' : 'Registrar Compra' }}
+                        </button>
+                        <button @click="abrirModal('devolver_compra', {{ $requisicao->id }})" class="w-full rounded-xl border border-orange-400 bg-orange-100 py-2 text-sm font-semibold text-orange-950 shadow-sm transition hover:bg-orange-200">
+                            Não consegui comprar
+                        </button>
+                    </div>
                 @endif
 
                 @if ($roleAtual->value === 'almoxarifado')
@@ -505,10 +660,10 @@
                     <button @click="abrirModal('confirmar_retirada', {{ $requisicao->id }})" class="w-full rounded-xl border border-emerald-700 bg-emerald-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800">Confirmar Retirada</button>
                 @endif
 
-                @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at)
+                @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at && ! $requisicao->retirado_at)
                     <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
                         <p class="font-semibold">Confirmação de retirada pendente</p>
-                        <p class="mt-1">O almoxarifado informou a entrega do material. Confirme a retirada para concluir a requisição.</p>
+                        <p class="mt-1">Confirme a retirada quando receber o material no almoxarifado.</p>
                     </div>
                     <button @click="abrirModal('confirmar_retirada', {{ $requisicao->id }})" class="w-full rounded-xl border border-emerald-500 bg-emerald-100 py-2 text-sm font-semibold text-emerald-950 shadow-sm transition hover:bg-emerald-600 hover:text-white">Confirmar que Retirei</button>
                 @endif
@@ -657,12 +812,12 @@
                         @endif
 
                         @if ($requisicao->retirado_at)
-                            <p>✦ Retirada confirmada pelo solicitante em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
+                            <p>✦ Confirmação de recebimento pelo solicitante em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
                         @elseif ($requisicao->status->value === 'concluido')
                             <p>✦ Retirado pelo solicitante — Concluído</p>
                         @endif
 
-                        @if ($requisicao->historicos->isNotEmpty())
+                        @if (! in_array($roleAtual->value, ['solicitante', 'orcamentista', 'comprador', 'almoxarifado'], true) && $requisicao->historicos->isNotEmpty())
                             <p class="pt-1 font-semibold text-gray-500">Eventos registrados:</p>
                             @foreach ($requisicao->historicos->sortBy('id') as $evento)
                                 <p>✦ {{ $evento->created_at?->format('d/m/Y H:i') }} — {{ $evento->descricao }}</p>
@@ -670,6 +825,7 @@
                         @endif
                     </div>
                 </details>
+                </div>
             </article>
         @empty
             <div class="rounded-2xl bg-white p-5 text-sm text-gray-500 shadow-sm">
@@ -700,11 +856,9 @@
                         @endphp
                         <details
                             class="rounded-xl border border-blue-100 bg-blue-50 text-sm"
-                            x-data="{ aberto: false }"
-                            :open="aberto"
-                            @toggle="aberto = $event.target.open"
+                            :open="cardEstaAberto({{ $requisicao->id }})"
                         >
-                            <summary class="cursor-pointer list-none p-4 select-none">
+                            <summary class="cursor-pointer list-none p-4 select-none" @click.prevent="alternarCard({{ $requisicao->id }})">
                                 <div class="flex items-start justify-between gap-2">
                                     <div>
                                         <p class="font-semibold text-gray-700">#{{ $requisicao->id }} - {{ $requisicao->item_exibicao }}</p>
@@ -713,8 +867,8 @@
                                     <span class="rounded-full px-2 py-1 text-xs font-semibold {{ $urgenciaClass }}">{{ $requisicao->urgencia->label() }}</span>
                                 </div>
                                 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-                                    <p class="text-xs font-medium text-blue-700">{{ $roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at ? 'Aguardando sua confirmação de retirada' : $requisicao->status->label() }}</p>
-                                    <span class="text-[11px] font-medium text-blue-700" x-show="!aberto">Clique para abrir e revisar ação</span>
+                                    <p class="text-xs font-medium text-blue-700">{{ $roleAtual->value === 'solicitante' && $requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at && ! $requisicao->retirado_at ? 'Aguardando sua confirmação de retirada' : $requisicao->status->label() }}</p>
+                                    <span class="text-[11px] font-medium text-blue-700" x-show="!cardEstaAberto({{ $requisicao->id }})">Clique para abrir e revisar ação</span>
                                 </div>
                                 @if ($requisicao->logistica?->previsao_entrega)
                                     <p class="mt-1 text-xs text-gray-500">Previsão de entrega: {{ \Carbon\Carbon::parse($requisicao->logistica->previsao_entrega)->format('d/m/Y') }}</p>
@@ -745,13 +899,34 @@
                                     </div>
                                 @endif
                             @endif
-                            @if ($roleAtual->value === 'comprador' && $requisicao->status->value === 'compra_realizada')
+                            @if (
+                                $roleAtual->value === 'comprador'
+                                && in_array($requisicao->status->value, ['compra_realizada', 'devolvida_ajuste'], true)
+                                && (
+                                    $requisicao->status->value !== 'devolvida_ajuste'
+                                    || (
+                                        $requisicao->devolvido_por_role === 'comprador'
+                                        && $requisicao->devolvido_para_role === 'ssa'
+                                    )
+                                )
+                            )
                                 <div class="space-y-2 rounded-xl bg-indigo-50 p-3 text-xs text-indigo-900">
                                     <p><span class="font-semibold">Equipe:</span> {{ $requisicao->equipe }}</p>
                                     <p><span class="font-semibold">Categoria:</span> {{ $requisicao->categoria ?? 'Não informada' }}</p>
                                     <p><span class="font-semibold">O que será comprado:</span> {{ $requisicao->item_exibicao }}</p>
                                     <p><span class="font-semibold">Solicitante:</span> {{ $requisicao->solicitante?->name }}</p>
                                 </div>
+
+                                @if (
+                                    $requisicao->status->value === 'devolvida_ajuste'
+                                    && $requisicao->devolvido_por_role === 'comprador'
+                                    && $requisicao->devolvido_para_role === 'ssa'
+                                )
+                                    <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-900">
+                                        <p class="font-semibold">Aguardando análise do SSA</p>
+                                        <p class="mt-1">Se você se enganou e consegue comprar, registre a compra abaixo para retomar o fluxo.</p>
+                                    </div>
+                                @endif
 
                                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                                     <div>
@@ -771,7 +946,16 @@
                                         @error('logisticas.'.$requisicao->id.'.palavra_chave') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                                     </div>
                                 </div>
-                                <button wire:click="registrarCompra({{ $requisicao->id }})" wire:confirm="Confirmar atualização da compra desta requisição?" class="w-full rounded-xl border border-indigo-700 bg-indigo-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800">Atualizar Compra</button>
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    <button @click="abrirModal('registrar_compra', {{ $requisicao->id }})" class="w-full rounded-xl border border-indigo-700 bg-indigo-700 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800">
+                                        {{ $requisicao->status->value === 'devolvida_ajuste' ? 'Registrar Compra Agora' : 'Atualizar Compra' }}
+                                    </button>
+                                    @if ($requisicao->status->value === 'compra_realizada')
+                                        <button @click="abrirModal('cancelar_compra', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-200">
+                                            Cancelar Compra
+                                        </button>
+                                    @endif
+                                </div>
                             @endif
                             @if ($roleAtual->value === 'orcamentista' && $requisicao->cotacoes->isNotEmpty())
                                 <div class="space-y-2 rounded-xl bg-white p-3">
@@ -799,7 +983,7 @@
                                                     </div>
                                                 </div>
                                                 <div class="flex gap-2">
-                                                    <button wire:click="salvarEdicaoCotacao({{ $cotacao->id }}, {{ $requisicao->id }})" wire:confirm="Confirmar atualização desta cotação?" class="flex-1 rounded-xl border border-sky-700 bg-sky-700 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-sky-800">Salvar</button>
+                                                    <button @click="abrirModal('salvar_cotacao_edicao', {{ $requisicao->id }}, {{ $cotacao->id }})" class="flex-1 rounded-xl border border-sky-700 bg-sky-700 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-sky-800">Salvar</button>
                                                     <button wire:click="cancelarEdicaoCotacao({{ $cotacao->id }})" class="rounded-xl border border-gray-400 bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
                                                 </div>
                                             </div>
@@ -879,20 +1063,40 @@
                                             </div>
                                         @endif
                                         <div class="flex gap-2">
-                                            <button wire:click="salvarEdicao({{ $requisicao->id }})" wire:confirm="Confirmar salvamento das alterações desta requisição?" class="flex-1 rounded-xl border border-amber-500 bg-amber-200 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-300">Salvar alterações</button>
+                                            <button @click="abrirModal('salvar_edicao', {{ $requisicao->id }})" class="flex-1 rounded-xl border border-amber-500 bg-amber-200 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-300">Salvar alterações</button>
                                             <button wire:click="cancelarEdicao({{ $requisicao->id }})" class="rounded-xl border border-gray-400 bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
                                         </div>
                                     </div>
                                 @else
-                                    <button wire:click="iniciarEdicao({{ $requisicao->id }})" class="w-full rounded-xl border border-blue-600 bg-blue-100 py-2 text-sm font-semibold text-blue-950 shadow-sm transition hover:bg-blue-200">Editar requisição</button>
+                                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                        <button wire:click="iniciarEdicao({{ $requisicao->id }})" class="w-full rounded-xl border border-blue-600 bg-blue-100 py-2 text-sm font-semibold text-blue-950 shadow-sm transition hover:bg-blue-200">Editar requisição</button>
+                                        @if (! $requisicao->assistente_de_acordo)
+                                            <button @click="abrirModal('cancelar_requisicao', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-200">Cancelar requisição</button>
+                                        @endif
+                                    </div>
                                 @endif
                             @endif
-                            @if ($roleAtual->value === 'solicitante' && $requisicao->status->value === 'concluido' && $requisicao->retirado_at && $requisicao->retirado_at->gte(now()->subDay()))
+                            @if (
+                                $roleAtual->value === 'solicitante'
+                                && $requisicao->retirado_at
+                                && $requisicao->retirado_at->gte(now()->subDay())
+                                && (
+                                    ($requisicao->status->value === 'disponivel_almoxarifado' && ! $requisicao->entregue_at)
+                                    || (
+                                        $requisicao->status->value === 'concluido'
+                                        && $requisicao->entregue_at
+                                    )
+                                )
+                            )
                                 <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                                    <p class="font-semibold">Retirada confirmada em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
-                                    <p class="mt-1">Você pode desfazer a confirmação de retirada em até 24h.</p>
+                                    <p class="font-semibold">Confirmação de recebimento em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
+                                    @if ($requisicao->entregue_at)
+                                        <p class="mt-1">A requisição foi concluída, mas você pode desfazer a confirmação de recebimento em até 24h.</p>
+                                    @else
+                                        <p class="mt-1">Aguardando o almoxarifado informar a entrega para concluir. Você ainda pode desfazer a confirmação de recebimento.</p>
+                                    @endif
                                 </div>
-                                <button @click="abrirModal('desfazer_retirada', {{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-500 hover:text-white">Desfazer confirmação de retirada</button>
+                                <button @click="abrirModal('desfazer_retirada', {{ $requisicao->id }})" class="w-full rounded-xl border border-amber-500 bg-amber-100 py-2 text-sm font-semibold text-amber-950 shadow-sm transition hover:bg-amber-500 hover:text-white">Desfazer confirmação de recebimento</button>
                             @endif
                             @if ($roleAtual->value === 'assistente' && (
                                 ($requisicao->assistente_de_acordo && in_array($requisicao->status->value, ['em_processamento', 'validado_cotado'], true))
@@ -937,10 +1141,20 @@
                                 </div>
                             @endif
 
-                            @if ($roleAtual->value === 'almoxarifado' && $requisicao->status->value === 'entregue_pendente_confirmacao')
+                            @if (
+                                $roleAtual->value === 'almoxarifado'
+                                && (
+                                    $requisicao->status->value === 'entregue_pendente_confirmacao'
+                                    || (
+                                        $requisicao->status->value === 'concluido'
+                                        && $requisicao->entregue_at
+                                        && $requisicao->entregue_at->gte(now()->subDay())
+                                    )
+                                )
+                            )
                                 <div class="rounded-xl border border-cyan-300 bg-cyan-50 p-3 text-xs text-cyan-900">
                                     <p class="font-semibold">Entrega registrada em {{ $requisicao->entregue_at?->format('d/m/Y H:i') }}</p>
-                                    <p class="mt-1">Pode revisar este status para corrigir eventual entrega incorreta.</p>
+                                    <p class="mt-1">Pode revisar este status para corrigir eventual entrega incorreta em até 24h.</p>
                                 </div>
                                 <button @click="abrirModal('entrega', {{ $requisicao->id }})" class="w-full rounded-xl border border-red-500 bg-red-100 py-2 text-sm font-semibold text-red-950 shadow-sm transition hover:bg-red-600 hover:text-white">Desfazer Entrega</button>
                             @endif
@@ -996,12 +1210,12 @@
                                             <p>✦ Entregue ao solicitante pelo almoxarifado em {{ $requisicao->entregue_at->format('d/m/Y H:i') }}</p>
                                         @endif
                                         @if ($requisicao->retirado_at)
-                                            <p>✦ Retirada confirmada pelo solicitante em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
+                                            <p>✦ Confirmação de recebimento pelo solicitante em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>
                                         @elseif ($requisicao->status->value === 'concluido')
                                             <p>✦ Retirado pelo solicitante — Concluído</p>
                                         @endif
 
-                                        @if ($requisicao->historicos->isNotEmpty())
+                                        @if (! in_array($roleAtual->value, ['solicitante', 'orcamentista', 'comprador', 'almoxarifado'], true) && $requisicao->historicos->isNotEmpty())
                                             <p class="pt-1 font-semibold text-gray-500">Eventos registrados:</p>
                                             @foreach ($requisicao->historicos->sortBy('id') as $evento)
                                                 <p>✦ {{ $evento->created_at?->format('d/m/Y H:i') }} — {{ $evento->descricao }}</p>
@@ -1028,20 +1242,36 @@
             @keydown.escape.window="cancelarModal"
         >
             <div class="w-full max-w-md rounded-xl border-2 border-orange-400 bg-white p-6 shadow-2xl">
-                <h2 class="mb-2 text-lg font-bold text-orange-900" x-text="['de_acordo_assist', 'confirmar_entrega', 'confirmar_recebimento', 'confirmar_retirada', 'aprovar_ssa'].includes(modalTipo) ? 'Confirmação' : 'Informe o motivo'"></h2>
+                <h2 class="mb-2 text-lg font-bold text-orange-900" x-text="acaoSemMotivo() ? 'Confirmação' : 'Informe o motivo'"></h2>
                 <p x-show="modalTipo === 'de_acordo_assist'" class="text-sm text-slate-600">Confirme que deseja registrar De Acordo para esta requisição.</p>
                 <p x-show="modalTipo === 'confirmar_entrega'" class="text-sm text-slate-600">Confirme que o material foi entregue ao solicitante.</p>
                 <p x-show="modalTipo === 'confirmar_recebimento'" class="text-sm text-slate-600">Confirme que o material foi recebido pelo almoxarifado.</p>
                 <p x-show="modalTipo === 'confirmar_retirada'" class="text-sm text-slate-600">Confirme que você retirou o material desta requisição.</p>
+                <p x-show="modalTipo === 'cancelar_requisicao'" class="text-sm text-slate-600">Confirme que deseja cancelar esta nova requisição.</p>
+                <p x-show="modalTipo === 'registrar_compra'" class="text-sm text-slate-600">Confirme que deseja registrar/atualizar a compra desta requisição.</p>
                 <p x-show="modalTipo === 'aprovar_ssa'" class="text-sm text-slate-600">Confirme que deseja aprovar financeiramente esta requisição.</p>
-                <div x-show="!['de_acordo_assist', 'confirmar_entrega', 'confirmar_recebimento', 'confirmar_retirada', 'aprovar_ssa'].includes(modalTipo)" class="space-y-2">
+                <p x-show="modalTipo === 'salvar_edicao'" class="text-sm text-slate-600">Confirme que deseja salvar as alterações desta requisição.</p>
+                <p x-show="modalTipo === 'salvar_cotacao_edicao'" class="text-sm text-slate-600">Confirme que deseja salvar os novos valores desta cotação.</p>
+                <p x-show="modalTipo === 'devolver_ssa'" class="text-sm text-slate-600">Informe o motivo e escolha quem deve tratar o ajuste.</p>
+                <p x-show="modalTipo === 'devolver_compra'" class="text-sm text-slate-600">Informe o motivo. A requisição voltará para a Ação Imediata do SSA.</p>
+                <p x-show="modalTipo === 'cancelar_compra'" class="text-sm text-slate-600">Informe o motivo do cancelamento. A requisição volta para sua Ação Imediata e revisão do SSA.</p>
+                <div x-show="requerDestino()" class="mt-3 space-y-2">
+                    <label for="modal_destino" class="block text-xs font-medium text-slate-700">Encaminhar para</label>
+                    <select id="modal_destino" name="modal_destino" x-model="modalDestino" class="w-full rounded-xl border-orange-300 text-sm">
+                        <option value="">Selecione um destino</option>
+                        <option value="assistente">Assistente - validar encaminhamento e devolver ao solicitante se necessário</option>
+                        <option value="orcamentista">Orçamentista - revisar ou refazer a cotação</option>
+                    </select>
+                    <p x-show="!modalDestino" class="text-xs text-red-600">Selecione o destino da devolução.</p>
+                </div>
+                <div x-show="requerMotivo()" class="space-y-2">
                     <label for="modal_motivo" class="block text-xs font-medium text-slate-700">Motivo</label>
                     <textarea id="modal_motivo" name="modal_motivo" x-ref="motivoInput" x-model="modalMotivo" rows="3" class="w-full rounded-xl border-orange-300 text-sm" placeholder="Explique o motivo..."></textarea>
                     <p x-show="!modalMotivo.trim()" class="text-xs text-red-600">O motivo é obrigatório.</p>
                 </div>
                 <div class="mt-4 flex justify-end gap-2">
                     <button @click="cancelarModal" type="button" class="rounded-lg border border-gray-400 bg-gray-100 px-4 py-1.5 text-sm font-semibold text-gray-900 transition hover:bg-gray-200">Cancelar</button>
-                    <button @click="confirmarModal" :disabled="!['de_acordo_assist', 'confirmar_entrega', 'confirmar_recebimento', 'confirmar_retirada', 'aprovar_ssa'].includes(modalTipo) && !modalMotivo.trim()" type="button" :class="classesBotaoConfirmar()" class="rounded-lg px-4 py-2 text-sm font-extrabold tracking-wide shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Confirmar</button>
+                    <button @click="confirmarModal" :disabled="(requerMotivo() && !modalMotivo.trim()) || (requerDestino() && !modalDestino)" type="button" :class="classesBotaoConfirmar()" class="rounded-lg px-4 py-2 text-sm font-extrabold tracking-wide shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Confirmar</button>
                 </div>
             </div>
         </div>

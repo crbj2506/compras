@@ -187,6 +187,10 @@ $urgenciaConfig = [
             </div>
 
             <div class="overflow-x-auto">
+                @php
+                    $mostrarValorEstimado = $roleAtual->value === 'assistente';
+                    $mostrarValorFinalCotacao = $roleAtual->value === 'ssa';
+                @endphp
                 <table class="min-w-full text-sm">
                     <thead>
                         <tr class="bg-gray-50 border-b border-gray-200 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">
@@ -198,7 +202,12 @@ $urgenciaConfig = [
                             <th class="px-3 py-3 cursor-pointer" wire:click="ordenar('categoria')">Categoria</th>
                             <th class="px-3 py-3 cursor-pointer" wire:click="ordenar('urgencia')">Urgência</th>
                             <th class="px-3 py-3 cursor-pointer" wire:click="ordenar('status')">Status</th>
-                            <th class="px-3 py-3 cursor-pointer" wire:click="ordenar('valor_estimado')">Val. Estimado</th>
+                            @if ($mostrarValorEstimado)
+                                <th class="px-3 py-3 cursor-pointer" wire:click="ordenar('valor_estimado')">Val. Estimado</th>
+                            @endif
+                            @if ($mostrarValorFinalCotacao)
+                                <th class="px-3 py-3">Valor Final (Cotação)</th>
+                            @endif
                             <th class="px-3 py-3">Detalhes</th>
                         </tr>
                     </thead>
@@ -207,6 +216,7 @@ $urgenciaConfig = [
                             @php
                                 $sCfg = $statusConfig[$requisicao->status->value] ?? ['label' => $requisicao->status->label(), 'bg' => 'bg-gray-100', 'text' => 'text-gray-700', 'dot' => 'bg-gray-400'];
                                 $uCfg = $urgenciaConfig[$requisicao->urgencia->value] ?? ['label' => $requisicao->urgencia->label(), 'bg' => 'bg-gray-100', 'text' => 'text-gray-700'];
+                                $melhorCotacao = $requisicao->cotacoes->sortBy('valor_total_real')->first();
                             @endphp
                             <tr class="hover:bg-orange-50/30 transition-colors">
                                 <td class="px-3 py-2.5 whitespace-nowrap font-mono text-xs text-gray-400 font-semibold">#{{ $requisicao->id }}</td>
@@ -217,7 +227,12 @@ $urgenciaConfig = [
                                 <td class="px-3 py-2.5 whitespace-nowrap text-sm text-gray-700">{{ $requisicao->categoria ?: '—' }}</td>
                                 <td class="px-3 py-2.5 whitespace-nowrap"><span class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium {{ $uCfg['bg'] }} {{ $uCfg['text'] }}">{{ $uCfg['label'] }}</span></td>
                                 <td class="px-3 py-2.5 whitespace-nowrap"><span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium {{ $sCfg['bg'] }} {{ $sCfg['text'] }}"><span class="h-1.5 w-1.5 rounded-full {{ $sCfg['dot'] }}"></span>{{ $sCfg['label'] }}</span></td>
-                                <td class="px-3 py-2.5 whitespace-nowrap text-sm text-gray-700">{{ $requisicao->valor_estimado ? 'R$ '.number_format((float) $requisicao->valor_estimado, 2, ',', '.') : '—' }}</td>
+                                @if ($mostrarValorEstimado)
+                                    <td class="px-3 py-2.5 whitespace-nowrap text-sm text-gray-700">{{ $requisicao->valor_estimado ? 'R$ '.number_format((float) $requisicao->valor_estimado, 2, ',', '.') : '—' }}</td>
+                                @endif
+                                @if ($mostrarValorFinalCotacao)
+                                    <td class="px-3 py-2.5 whitespace-nowrap text-sm text-gray-700">{{ $melhorCotacao?->valor_total_real ? 'R$ '.number_format((float) $melhorCotacao->valor_total_real, 2, ',', '.') : '—' }}</td>
+                                @endif
                                 <td class="px-3 py-2.5 whitespace-nowrap">
                                     <details class="group">
                                         <summary class="cursor-pointer select-none text-xs font-medium text-indigo-700 hover:text-indigo-800">Ver timeline</summary>
@@ -227,11 +242,11 @@ $urgenciaConfig = [
                                             @if ($requisicao->ssa_aprovado_at)<p>• SSA aprovou em {{ $requisicao->ssa_aprovado_at->format('d/m/Y H:i') }}</p>@endif
                                             @if ($requisicao->recebido_at)<p>• Almoxarifado confirmou recebimento em {{ $requisicao->recebido_at->format('d/m/Y H:i') }}</p>@endif
                                             @if ($requisicao->entregue_at)<p>• Almoxarifado confirmou entrega em {{ $requisicao->entregue_at->format('d/m/Y H:i') }}</p>@endif
-                                            @if ($requisicao->retirado_at)<p>• Solicitante confirmou retirada em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>@endif
+                                            @if ($requisicao->retirado_at)<p>• Solicitante confirmou recebimento em {{ $requisicao->retirado_at->format('d/m/Y H:i') }}</p>@endif
                                             @if ($requisicao->devolvido_at)<p>• Devolvida por {{ strtoupper((string) $requisicao->devolvido_por_role) }} em {{ $requisicao->devolvido_at->format('d/m/Y H:i') }}</p>@endif
                                             @if ($requisicao->reprovado_at)<p>• Reprovada por {{ strtoupper((string) $requisicao->reprovado_por_role) }} em {{ $requisicao->reprovado_at->format('d/m/Y H:i') }}</p>@endif
 
-                                            @if ($requisicao->historicos->isNotEmpty())
+                                            @if (! in_array($roleAtual->value, ['solicitante', 'orcamentista', 'comprador', 'almoxarifado'], true) && $requisicao->historicos->isNotEmpty())
                                                 <div class="pt-1 border-t border-slate-200">
                                                     <p class="font-semibold text-slate-800 mb-1">Eventos registrados</p>
                                                     <div class="space-y-1 text-slate-600 max-h-44 overflow-auto pr-1">
@@ -247,7 +262,7 @@ $urgenciaConfig = [
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="10" class="px-3 py-8 text-center text-sm text-gray-500">
+                                <td colspan="{{ 9 + ($mostrarValorEstimado ? 1 : 0) + ($mostrarValorFinalCotacao ? 1 : 0) }}" class="px-3 py-8 text-center text-sm text-gray-500">
                                     Nenhuma requisição encontrada no histórico para este perfil.
                                 </td>
                             </tr>

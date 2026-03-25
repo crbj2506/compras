@@ -117,92 +117,22 @@ class HistoricoCompras extends Component
 
     private function aplicarEscopoHistoricoPorPerfil(Builder $query, RoleName $roleAtual, bool $ehAdmin): Builder
     {
-        $limiteRevisaoSsa = now()->subDay();
-
         if ($ehAdmin && $this->roleSelecionada === '') {
             return $query->whereRaw('0 = 1');
         }
 
         return match ($roleAtual) {
-            RoleName::Solicitante => $query
-                ->where('user_id', Auth::id())
-                ->where(function ($q): void {
-                    $q
-                        ->whereIn('status', [
-                            RequisicaoStatus::ValidadoCotado,
-                            RequisicaoStatus::AprovadoSSA,
-                            RequisicaoStatus::CompraRealizada,
-                            RequisicaoStatus::Reprovada,
-                            RequisicaoStatus::Concluido,
-                        ])
-                        ->orWhere(function ($sub): void {
-                            $sub
-                                ->whereIn('status', [
-                                    RequisicaoStatus::NovaSolicitacao,
-                                    RequisicaoStatus::EmProcessamento,
-                                ])
-                                ->where(function ($filtro): void {
-                                    $filtro
-                                        ->where('assistente_de_acordo', true)
-                                        ->orWhereHas('cotacoes');
-                                });
-                        });
-                }),
-            RoleName::Assistente => $query->where(function ($q): void {
-                $q
-                    ->where(function ($sub): void {
-                        $sub
-                            ->where('assistente_de_acordo', true)
-                            ->whereNotIn('status', [
-                                RequisicaoStatus::EmProcessamento,
-                                RequisicaoStatus::ValidadoCotado,
-                            ]);
-                    })
-                    ->orWhere(function ($sub): void {
-                        $sub
-                            ->where('devolvido_por_role', RoleName::Assistente->value)
-                            ->where('status', '!=', RequisicaoStatus::DevolvidaAjuste);
-                    })
-                    ->orWhere('reprovado_por_role', RoleName::Assistente->value);
-            }),
+            RoleName::Solicitante => $query->where('user_id', Auth::id()),
+            RoleName::Assistente => $query
+                ->whereHas('historicos', fn (Builder $h): Builder => $h->where('role', RoleName::Assistente->value)),
             RoleName::Orcamentista => $query
-                ->has('cotacoes')
-                ->whereNotIn('status', [
-                    RequisicaoStatus::NovaSolicitacao,
-                    RequisicaoStatus::EmProcessamento,
-                    RequisicaoStatus::DevolvidaAjuste,
-                    RequisicaoStatus::ValidadoCotado,
-                ]),
-            RoleName::SSA => $query->where(function ($q) use ($limiteRevisaoSsa): void {
-                $q
-                    ->whereIn('status', [
-                        RequisicaoStatus::CompraRealizada,
-                        RequisicaoStatus::DisponivelAlmoxarifado,
-                        RequisicaoStatus::Concluido,
-                    ])
-                    ->orWhere(function ($sub) use ($limiteRevisaoSsa): void {
-                        $sub
-                            ->where('status', RequisicaoStatus::Reprovada)
-                            ->where(function ($filtro) use ($limiteRevisaoSsa): void {
-                                $filtro
-                                    ->whereNull('reprovado_por_role')
-                                    ->orWhere('reprovado_por_role', '!=', RoleName::SSA->value)
-                                    ->orWhere('reprovado_at', '<', $limiteRevisaoSsa);
-                            });
-                    })
-                    ->orWhere(function ($sub): void {
-                        $sub
-                            ->where('devolvido_por_role', RoleName::SSA->value)
-                            ->where('status', '!=', RequisicaoStatus::DevolvidaAjuste);
-                    });
-            }),
-            RoleName::Comprador => $query->whereIn('status', [
-                RequisicaoStatus::DisponivelAlmoxarifado,
-                RequisicaoStatus::Concluido,
-            ]),
-            RoleName::Almoxarifado => $query->whereIn('status', [
-                RequisicaoStatus::Concluido,
-            ]),
+                ->whereHas('historicos', fn (Builder $h): Builder => $h->where('role', RoleName::Orcamentista->value)),
+            RoleName::SSA => $query
+                ->whereHas('historicos', fn (Builder $h): Builder => $h->where('role', RoleName::SSA->value)),
+            RoleName::Comprador => $query
+                ->whereHas('historicos', fn (Builder $h): Builder => $h->where('role', RoleName::Comprador->value)),
+            RoleName::Almoxarifado => $query
+                ->whereHas('historicos', fn (Builder $h): Builder => $h->where('role', RoleName::Almoxarifado->value)),
         };
     }
 
